@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.models.company_analysis import AnalyzedCompany, CompanyListing, CompanyWatch
 from app.models.high_risk import HighRiskCompany
 from app.models.fund import EquityFund, FundAdjustment, FundHolding
+from app.core.timezone import format_shanghai
 from app.services.company_ai_service import CompanyAIService
 
 
@@ -356,10 +357,10 @@ class CompanyAnalysisService:
             "recent_positive": company.recent_positive, "recent_negative": company.recent_negative,
             "latest_info": company.latest_info,
             "ipo_stage": company.ipo_stage,
-            "latest_info_updated_at": str(company.latest_info_updated_at) if company.latest_info_updated_at else None,
+            "latest_info_updated_at": format_shanghai(company.latest_info_updated_at),
             "beneficiary_companies": beneficiary_companies,
             "personal_note": watch.personal_note, "ai_model": company.ai_model,
-            "ai_updated_at": str(company.ai_updated_at) if company.ai_updated_at else None,
+            "ai_updated_at": format_shanghai(company.ai_updated_at),
         }
 
     def _get_fund_activity(self, listings):

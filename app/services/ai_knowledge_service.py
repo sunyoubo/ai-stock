@@ -1,6 +1,7 @@
 import json
 
 from app.models.ai_knowledge import AIKnowledge
+from app.core.timezone import format_shanghai
 
 
 class AIKnowledgeService:
@@ -85,5 +86,5 @@ class AIKnowledgeService:
                 "applicable_scope": row.applicable_scope, "content": row.content,
                 "failure_reason": row.failure_reason, "optimization": row.optimization,
                 "source_type": row.source_type, "related_type": row.related_type,
-                "related_id": row.related_id, "created_at": str(row.created_at),
-                "updated_at": str(row.updated_at)}
+                "related_id": row.related_id, "created_at": format_shanghai(row.created_at),
+                "updated_at": format_shanghai(row.updated_at)}

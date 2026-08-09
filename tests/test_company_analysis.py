@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -215,6 +215,32 @@ def test_unlisted_company_daily_task_updates_latest_progress(tmp_path, monkeypat
         assert saved.latest_info_updated_at is not None
     finally:
         verify_db.close()
+        engine.dispose()
+
+
+def test_company_update_times_are_serialized_as_shanghai_time(tmp_path):
+    engine, db = _db(tmp_path)
+    try:
+        company = AnalyzedCompany(
+            company_name="时区测试公司",
+            latest_info="测试信息",
+            latest_info_updated_at=datetime(2026, 8, 9, 10, 0, 0),
+            ai_updated_at=datetime(2026, 8, 9, 10, 5, 0),
+        )
+        db.add(company)
+        db.flush()
+        db.add_all([
+            CompanyListing(company_id=company.id, exchange="上交所", stock_code="600000", listing_status="listed"),
+            CompanyWatch(company_id=company.id, user_id=1),
+        ])
+        db.commit()
+
+        item = CompanyAnalysisService(db).get_list(1, market_type="listed")["items"][0]
+
+        assert item["latest_info_updated_at"] == "2026-08-09 18:00:00"
+        assert item["ai_updated_at"] == "2026-08-09 18:05:00"
+    finally:
+        db.close()
         engine.dispose()
 
 

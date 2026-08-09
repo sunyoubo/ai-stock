@@ -17,7 +17,7 @@
 | 基金分析 | `/funds`、`/funds/stocks`、`/api/v1/funds`、`/api/v1/fund-holdings/stocks` | 覆盖股票型、指数型、ETF/LOF 等场内基金及港股基金；每日同步公开持仓和调仓差异，按股票代码汇总公司被哪些基金持有、持仓市值及增减持；持仓股支持用户私有置顶 | `equity_funds`、`fund_holdings`、`fund_adjustments`、`user_pins` |
 | IPO 监测 | `/ipo`、`/api/v1/ipo` | 支持手动添加公司并立即联网核实上市情况；每日任务更新常规 IPO 数据，并联网刷新全部手动跟踪及任一用户置顶公司的最新上市进展和消息；详情可生成带来源、持股比例的 AI TOP3 受益公司 | `ipo_companies`、`ipo_beneficiaries`、`user_pins` |
 | 高风险公司 | `/high-risk`、`/api/v1/high-risk` | `risk_scorer.py`、`high_risk_service.py`、`sync_high_risk.py` | `high_risk_companies` |
-| 定时任务 | `/tasks`、`/api/v1/scheduled-tasks` | `scheduler.py`、`scheduled_task_service.py` | `scheduled_tasks` |
+| 定时任务 | `/admin/system/tasks`、`/api/v1/scheduled-tasks`（仅管理员） | `scheduler.py`、`scheduled_task_service.py` | `scheduled_tasks` |
 | 历史事件 | `/event`、`/api/v1/events` | `event_matcher.py`、`event_service.py` | `historical_events`、`event_market_impacts` |
 | 用户与权限 | `/login`、`/admin/users` | `auth_service.py`、`user_service.py` | `users`、`roles`、`user_roles` |
 | AI管理 | `/admin/ai/config`、`/admin/ai/knowledge` | 管理员配置 AI 模型和密钥；维护人工经验及预测失败自动复盘知识，分析与预测会读取适用经验 | `system_configs`、`ai_knowledge` |
@@ -57,6 +57,8 @@ update.sql          MySQL 生产数据库增量变更账本（只追加）
 
 配置由 `app/config.py` 从环境变量和根目录 `.env` 读取。`DATABASE_URL` 必须显式配置，代码不提供包含数据库凭据的默认连接串；默认端口为 8000。Docker Compose 同时启动 MySQL 8 和 Web 服务。代码也支持 SQLite，适合本地冒烟和测试。
 
+应用、Uvicorn 和定时任务日志统一写入根目录 `logs/ai-stock.log`，默认按每天零点或单文件达到 100MB 轮转，并清理 30 天前的轮转文件。日志目录、单文件大小和保留天数分别由 `LOG_DIR`、`LOG_MAX_BYTES`、`LOG_RETENTION_DAYS` 配置；`logs/` 属于本地运行产物，不得提交。
+
 应用启动时会：
 
 1. 通过 `Base.metadata.create_all()` 创建缺失表；
@@ -70,6 +72,7 @@ update.sql          MySQL 生产数据库增量变更账本（只追加）
 ## 5. 数据与分析约定
 
 - 股票代码作为字符串处理，保留前导零；日期字段区分自然日、交易日、报告期和预测目标日。
+- 通用 `DateTime` 字段以 UTC 无时区值持久化，API 和页面统一通过 `app/core/timezone.py` 转换为 `Asia/Shanghai` 后展示；定时任务执行时间属于上海本地无时区值，格式化时禁止重复增加 8 小时。日志时间固定使用上海时区，不依赖服务器操作系统时区。
 - 数据源边界负责把第三方中文列名转换为稳定的内部字段，业务层不依赖供应商原始列名。
 - 技术指标至少需要足够历史窗口；数据不足时返回明确的不可计算状态，不用零值伪装结果。
 - 预测、估值、风险分数须记录输入日期、算法版本/规则依据、原因和置信度，方便回测与审计。

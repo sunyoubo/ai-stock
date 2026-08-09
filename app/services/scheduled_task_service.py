@@ -1,6 +1,7 @@
 from sqlalchemy.orm import Session
 
 from app.models.scheduled_task import ScheduledTask
+from app.core.timezone import format_shanghai
 
 
 class ScheduledTaskService:
@@ -20,11 +21,12 @@ class ScheduledTaskService:
             "task_content": task.task_content,
             "schedule_text": task.schedule_text,
             "enabled": task.enabled,
-            "last_started_at": str(task.last_started_at) if task.last_started_at else None,
-            "last_finished_at": str(task.last_finished_at) if task.last_finished_at else None,
+            # Scheduler fields are intentionally persisted as Shanghai-local naive values.
+            "last_started_at": format_shanghai(task.last_started_at, naive_is_utc=False),
+            "last_finished_at": format_shanghai(task.last_finished_at, naive_is_utc=False),
             "last_status": task.last_status,
             "last_status_label": status_labels.get(task.last_status, "尚未执行"),
             "last_result": task.last_result,
             "last_error": task.last_error,
-            "next_run_time": str(task.next_run_time) if task.next_run_time else None,
+            "next_run_time": format_shanghai(task.next_run_time, naive_is_utc=False),
         }

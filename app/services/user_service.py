@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.models.user import User, Role, UserRole
 from app.core.security import hash_password, verify_password
+from app.core.timezone import format_shanghai
 
 
 class UserService:
@@ -23,8 +24,8 @@ class UserService:
                     "department": u.department,
                     "status": u.status,
                     "roles": [ur.role.code for ur in u.roles],
-                    "last_login_at": str(u.last_login_at) if u.last_login_at else None,
-                    "created_at": str(u.created_at),
+                    "last_login_at": format_shanghai(u.last_login_at),
+                    "created_at": format_shanghai(u.created_at),
                 }
                 for u in users
             ]

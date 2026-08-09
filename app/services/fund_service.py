@@ -6,6 +6,7 @@ from app.models.company_analysis import AnalyzedCompany, CompanyListing, Company
 from app.models.fund import EquityFund, FundAdjustment, FundHolding
 from app.models.stock import Stock
 from app.models.user import UserPin
+from app.core.timezone import format_shanghai
 
 
 class FundService:
@@ -51,7 +52,7 @@ class FundService:
         adjustments = [x for x in row.adjustments if x.report_period == latest_adjust]
         return {"id": row.id, "fund_code": row.fund_code, "fund_name": row.fund_name, "market": row.market,
                 "fund_type": row.fund_type,
-                "updated_at": str(row.source_updated_at or row.updated_at), "return_6m": self._num(row.return_6m),
+                "updated_at": format_shanghai(row.source_updated_at or row.updated_at), "return_6m": self._num(row.return_6m),
                 "return_since_inception": self._num(row.return_since_inception), "fund_scale": self._num(row.fund_scale),
                 "established_at": str(row.established_at) if row.established_at else None,
                 "latest_rebalance_at": str(row.latest_rebalance_at) if row.latest_rebalance_at else None,
@@ -159,7 +160,7 @@ class FundService:
             items.append({
                 "stock_code": code, "company_name": group["company_name"],
                 "company_market_cap": self._num(cap),
-                "updated_at": updated.isoformat() if updated else None,
+                "updated_at": format_shanghai(updated),
                 "fund_holding_market_value": round(group["fund_holding_market_value"], 4),
                 "circulating_market_cap": self._num(circulating_cap),
                 "holding_to_circulating_pct": round(group["fund_holding_market_value"] / float(circulating_cap) * 100, 4) if circulating_cap else None,
@@ -248,7 +249,7 @@ class FundService:
         self.db.commit()
         return {"stock_code": code, "company_market_cap": self._num(stock.total_market_cap),
                 "circulating_market_cap": self._num(stock.circulating_market_cap),
-                "updated_at": stock.updated_at.isoformat() if stock.updated_at else datetime.utcnow().isoformat()}
+                "updated_at": format_shanghai(stock.updated_at or datetime.utcnow())}
 
     @staticmethod
     def _market_value(value):

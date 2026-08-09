@@ -5,6 +5,7 @@ from sqlalchemy import BigInteger, and_, case, func, or_
 
 from app.models.ipo import IPOCompany, IPOBeneficiary
 from app.models.user import UserPin
+from app.core.timezone import format_shanghai
 
 STANDARD_EXCHANGES = ["上海证券交易所", "深圳证券交易所", "北京证券交易所", "香港交易所"]
 
@@ -151,7 +152,7 @@ class IPOService:
             "latest_update_date": str(ipo.latest_update_date) if ipo.latest_update_date else None,
             "latest_news": ipo.latest_news,
             "latest_news_source_url": ipo.latest_news_source_url,
-            "latest_news_updated_at": ipo.latest_news_updated_at.isoformat() if ipo.latest_news_updated_at else None,
+            "latest_news_updated_at": format_shanghai(ipo.latest_news_updated_at),
             "manually_tracked": bool(ipo.manually_tracked),
             "is_pinned": is_pinned,
         }

@@ -9,17 +9,25 @@ from fastapi.responses import RedirectResponse
 from app.config import get_settings
 from app.core.database import engine
 from app.core.exceptions import AppException, app_exception_handler, generic_exception_handler
+from app.core.logging_config import configure_logging
 from app.core.security import verify_token
 from app.models.base import Base
-
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
-logger = logging.getLogger(__name__)
 
 settings = get_settings()
 
 BASE_DIR = Path(__file__).resolve().parent
+PROJECT_DIR = BASE_DIR.parent
 TEMPLATES_DIR = BASE_DIR / "templates"
-STATIC_DIR = BASE_DIR.parent / "static"
+STATIC_DIR = PROJECT_DIR / "static"
+LOG_DIR = Path(settings.LOG_DIR)
+if not LOG_DIR.is_absolute():
+    LOG_DIR = PROJECT_DIR / LOG_DIR
+LOG_FILE = configure_logging(LOG_DIR, settings.LOG_MAX_BYTES, settings.LOG_RETENTION_DAYS)
+logger = logging.getLogger(__name__)
+logger.info(
+    "Logging initialized: file=%s max_bytes=%s retention_days=%s",
+    LOG_FILE, settings.LOG_MAX_BYTES, settings.LOG_RETENTION_DAYS,
+)
 
 
 def create_app() -> FastAPI:

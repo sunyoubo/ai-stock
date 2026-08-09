@@ -74,6 +74,9 @@ cp .env.example .env
 | `APP_DEBUG` | 否 | 生产环境应设为 `false` |
 | `APP_HOST` | 否 | 默认 `0.0.0.0` |
 | `APP_PORT` | 否 | 默认 `8000` |
+| `LOG_DIR` | 否 | 日志目录，默认根目录 `logs` |
+| `LOG_MAX_BYTES` | 否 | 单个日志文件最大字节数，默认 104857600（100MB） |
+| `LOG_RETENTION_DAYS` | 否 | 日志保留天数，默认 30 天 |
 
 连接地址示例：
 
@@ -105,6 +108,8 @@ DATABASE_URL=sqlite:///./ai_stock.db
 - 系统首页：<http://localhost:8000>
 - 登录页：<http://localhost:8000/login>
 - API 文档：<http://localhost:8000/docs>
+
+应用、Uvicorn 和定时任务日志默认写入 `logs/ai-stock.log`，在每天零点或达到 100MB 时轮转，仅保留最近 30 天的轮转日志。`logs/` 已被 Git 忽略，不应提交到仓库。生产环境可通过 `LOG_DIR`、`LOG_MAX_BYTES` 和 `LOG_RETENTION_DAYS` 调整。
 
 ### 手动启动
 

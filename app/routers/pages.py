@@ -190,6 +190,17 @@ async def scheduled_tasks(request: Request, db: Session = Depends(get_db)):
     redirect = _require_login(request)
     if redirect:
         return redirect
+    return RedirectResponse(url="/admin/system/tasks", status_code=302)
+
+
+@router.get("/admin/system/tasks")
+async def admin_scheduled_tasks(request: Request, db: Session = Depends(get_db)):
+    redirect = _require_login(request)
+    if redirect:
+        return redirect
+    user = request.state.user
+    if not user or "admin" not in user.get("roles", []):
+        return RedirectResponse(url="/dashboard", status_code=302)
     return _render(request, "tasks/list.html")
 
 

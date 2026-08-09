@@ -9,6 +9,7 @@ from app.models.industry import Industry, IndustryAIAnalysis
 from app.services.ai_knowledge_service import AIKnowledgeService
 from app.services.company_ai_service import CompanyAIService
 from app.services.system_config_service import SystemConfigService
+from app.core.timezone import format_shanghai
 
 
 class IndustryAIService:
@@ -311,5 +312,5 @@ price_date（YYYY-MM-DD或null）、risk_note、beneficiary_top3（恰好3家中
             "risk_note": row.risk_note,
             "beneficiary_top3": json.loads(row.beneficiary_top3_json or "[]"),
             "sources": json.loads(row.sources_json or "[]"),
-            "ai_model": row.ai_model, "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+            "ai_model": row.ai_model, "updated_at": format_shanghai(row.updated_at),
         }
