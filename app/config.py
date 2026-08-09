@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     # Feishu OAuth
     FEISHU_APP_ID: str = ""
     FEISHU_APP_SECRET: str = ""
-    FEISHU_REDIRECT_URI: str = "http://localhost:8000/auth/feishu/callback"
+    FEISHU_REDIRECT_URI: str = ""
 
     # App
     APP_ENV: str = "development"

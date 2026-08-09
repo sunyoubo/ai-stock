@@ -131,10 +131,19 @@ class CompanyAnalysisService:
         }
 
     def ai_upsert(self, user_id, company_name, personal_note=None, watch_limit=None):
-        """AI 新增或刷新共享公司信息，并为当前用户建立关注关系。"""
+        """复用已有共享公司；仅在公司不存在时调用 AI 创建公共资料。"""
         name = (company_name or "").strip()
         if not name:
             raise ValueError("请输入公司名称")
+
+        # 公司全称和已知股票简称都属于共享身份。命中后只新增当前用户的关注
+        # 及私有备注，禁止因为另一个用户关注而重复调用 AI 或覆盖共享资料。
+        company = self._find_existing_company(name)
+        if company:
+            return self._attach_watch(
+                user_id, company, personal_note, watch_limit, reused_existing=True,
+            )
+
         data = CompanyAIService(self.db).analyze(name)
         canonical_name = data.get("company_name", name).strip()
         company = self.db.query(AnalyzedCompany).filter(AnalyzedCompany.company_name == canonical_name).first()
@@ -150,25 +159,52 @@ class CompanyAnalysisService:
                     if existing_listing:
                         company = existing_listing.company
                         break
-        existing_watch = None
-        if company:
-            existing_watch = self.db.query(CompanyWatch).filter_by(user_id=user_id, company_id=company.id).first()
-        market_type = "listed" if any(
-            str(item.get("listing_status") or "").strip() == "listed"
-            and _normalize_exchange(item.get("exchange")) != "未上市"
-            for item in data.get("listings") or []
-        ) else "unlisted"
-        if not existing_watch and watch_limit is not None:
-            current = self._watch_count(user_id, market_type)
-            if current >= watch_limit:
-                label = "上市公司（同时作为个股预测标的）" if market_type == "listed" else "未上市公司"
-                raise ValueError(f"当前角色最多可添加 {watch_limit} 个{label}")
         if not company:
             company = AnalyzedCompany(company_name=canonical_name)
             self.db.add(company)
             self.db.flush()
         self._apply_ai(company, data)
-        watch = existing_watch or self.db.query(CompanyWatch).filter_by(user_id=user_id, company_id=company.id).first()
+        analyzed_market_type = "listed" if any(
+            _normalize_exchange(item.get("exchange")) != "未上市"
+            for item in data.get("listings") or []
+        ) else "unlisted"
+        return self._attach_watch(
+            user_id, company, personal_note, watch_limit, reused_existing=False,
+            market_type=analyzed_market_type,
+        )
+
+    def _find_existing_company(self, name):
+        """按共享公司全称或已知股票简称查找，不借助 AI 做身份解析。"""
+        company = self.db.query(AnalyzedCompany).filter(
+            AnalyzedCompany.company_name == name
+        ).first()
+        if company:
+            return company
+        listing = self.db.query(CompanyListing).filter(
+            CompanyListing.stock_name == name
+        ).order_by(CompanyListing.updated_at.desc()).first()
+        return listing.company if listing else None
+
+    @staticmethod
+    def _company_market_type(company):
+        return "listed" if any(
+            _normalize_exchange(row.exchange) != "未上市"
+            for row in company.listings
+        ) else "unlisted"
+
+    def _attach_watch(
+        self, user_id, company, personal_note, watch_limit, reused_existing, market_type=None,
+    ):
+        existing_watch = self.db.query(CompanyWatch).filter_by(
+            user_id=user_id, company_id=company.id
+        ).first()
+        if not existing_watch and watch_limit is not None:
+            market_type = market_type or self._company_market_type(company)
+            current = self._watch_count(user_id, market_type)
+            if current >= watch_limit:
+                label = "上市公司（同时作为个股预测标的）" if market_type == "listed" else "未上市公司"
+                raise ValueError(f"当前角色最多可添加 {watch_limit} 个{label}")
+        watch = existing_watch
         if not watch:
             watch = CompanyWatch(user_id=user_id, company_id=company.id)
             self.db.add(watch)
@@ -176,12 +212,14 @@ class CompanyAnalysisService:
             watch.personal_note = personal_note
         self.db.commit()
         self.db.refresh(watch)
-        return self._format(watch)
+        result = self._format(watch)
+        result["reused_existing"] = reused_existing
+        return result
 
     def _watch_count(self, user_id, market_type):
         query = self.db.query(CompanyWatch).filter(CompanyWatch.user_id == user_id)
         listed = AnalyzedCompany.listings.any(
-            (CompanyListing.listing_status == "listed") & (CompanyListing.exchange != "未上市")
+            CompanyListing.exchange != "未上市"
         )
         if market_type == "listed":
             query = query.filter(CompanyWatch.company.has(listed))

@@ -5,8 +5,46 @@ from app.core.security import hash_password, verify_password
 from app.models.base import Base
 from app.models.user import Role, User, UserRole
 from app.services.auth_service import authenticate_local_user, register_mobile_user
+from app.services.auth_service import FeishuAuthService
+from app.services import auth_service
 from app.services.role_quota_service import company_watch_limit, is_admin
 from app.services.user_service import UserService
+
+
+def test_feishu_authorize_url_encodes_exact_redirect_uri(monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+
+    monkeypatch.setattr(auth_service.settings, "FEISHU_APP_ID", "cli_test")
+    monkeypatch.setattr(auth_service.settings, "FEISHU_APP_SECRET", "secret")
+    monkeypatch.setattr(
+        auth_service.settings,
+        "FEISHU_REDIRECT_URI",
+        "https://stock.example.com/auth/feishu/callback?source=web",
+    )
+
+    query = parse_qs(urlsplit(FeishuAuthService.get_authorize_url()).query)
+
+    assert query["redirect_uri"] == ["https://stock.example.com/auth/feishu/callback?source=web"]
+    assert query["app_id"] == ["cli_test"]
+
+
+def test_feishu_login_is_hidden_when_configuration_is_incomplete(monkeypatch):
+    monkeypatch.setattr(auth_service.settings, "FEISHU_APP_ID", "cli_test")
+    monkeypatch.setattr(auth_service.settings, "FEISHU_APP_SECRET", "")
+    monkeypatch.setattr(auth_service.settings, "FEISHU_REDIRECT_URI", "https://stock.example.com/auth/feishu/callback")
+
+    assert FeishuAuthService.get_authorize_url() == ""
+
+
+def test_x_cloak_is_defined_before_alpine_initializes():
+    from pathlib import Path
+
+    base = Path("app/templates/base.html").read_text(encoding="utf-8")
+    navbar = Path("app/templates/components/navbar.html").read_text(encoding="utf-8")
+
+    assert "[x-cloak] { display: none !important; }" in base
+    assert 'x-show="passwordOpen" x-cloak' in navbar
+    assert 'x-show="open" x-cloak' in navbar
 
 
 def test_role_quotas_and_index_management():

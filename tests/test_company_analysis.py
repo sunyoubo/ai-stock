@@ -46,12 +46,19 @@ def test_company_template_safely_linkifies_long_ai_fields():
 
 def test_company_information_is_shared_but_notes_are_private(tmp_path, monkeypatch):
     engine, db = _db(tmp_path)
-    monkeypatch.setattr("app.services.company_ai_service.CompanyAIService.analyze", lambda self, name: _ai_result())
+    analyze_calls = []
+    def analyze_once(self, name):
+        analyze_calls.append(name)
+        return _ai_result()
+    monkeypatch.setattr("app.services.company_ai_service.CompanyAIService.analyze", analyze_once)
     try:
         service = CompanyAnalysisService(db)
-        service.ai_upsert(1, "示例科技", "用户一备注")
-        service.ai_upsert(2, "示例科技", "用户二备注")
+        created = service.ai_upsert(1, "示例科技", "用户一备注")
+        reused = service.ai_upsert(2, "示例科技", "用户二备注")
 
+        assert analyze_calls == ["示例科技"]
+        assert created["reused_existing"] is False
+        assert reused["reused_existing"] is True
         assert db.query(AnalyzedCompany).count() == 1
         assert db.query(CompanyListing).count() == 2
         assert db.query(CompanyWatch).count() == 2
@@ -63,6 +70,42 @@ def test_company_information_is_shared_but_notes_are_private(tmp_path, monkeypat
         assert first["listings"][0]["ai_target_reason"]
         assert first["personal_note"] == "用户一备注"
         assert second["personal_note"] == "用户二备注"
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_existing_unlisted_company_is_shared_without_ai_and_notes_stay_private(tmp_path, monkeypatch):
+    engine, db = _db(tmp_path)
+    try:
+        company = AnalyzedCompany(
+            company_name="共享未上市科技有限公司",
+            core_business="共享的未上市公司业务",
+            latest_info="共享的上市进展",
+        )
+        db.add(company)
+        db.flush()
+        db.add_all([
+            CompanyListing(company_id=company.id, exchange="未上市", listing_status="unlisted"),
+            CompanyWatch(user_id=1, company_id=company.id, personal_note="用户一私有备注"),
+        ])
+        db.commit()
+        monkeypatch.setattr(
+            "app.services.company_ai_service.CompanyAIService.analyze",
+            lambda *args, **kwargs: pytest.fail("已有共享公司不应调用 AI"),
+        )
+
+        result = CompanyAnalysisService(db).ai_upsert(
+            2, "共享未上市科技有限公司", "用户二私有备注", watch_limit=1,
+        )
+
+        assert result["reused_existing"] is True
+        assert result["core_business"] == "共享的未上市公司业务"
+        assert db.query(AnalyzedCompany).count() == 1
+        first = CompanyAnalysisService(db).get_list(1, market_type="unlisted")["items"][0]
+        second = CompanyAnalysisService(db).get_list(2, market_type="unlisted")["items"][0]
+        assert first["personal_note"] == "用户一私有备注"
+        assert second["personal_note"] == "用户二私有备注"
     finally:
         db.close()
         engine.dispose()

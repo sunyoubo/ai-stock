@@ -69,7 +69,7 @@ cp .env.example .env
 | `JWT_EXPIRE_HOURS` | 否 | 登录令牌有效小时数，默认 24 |
 | `FEISHU_APP_ID` | 否 | 启用飞书登录时填写 |
 | `FEISHU_APP_SECRET` | 否 | 启用飞书登录时填写，不得提交到仓库 |
-| `FEISHU_REDIRECT_URI` | 否 | 飞书 OAuth 回调地址 |
+| `FEISHU_REDIRECT_URI` | 启用飞书时必填 | 飞书 OAuth 回调地址，必须与飞书开放平台重定向 URL 完全一致 |
 | `APP_ENV` | 否 | 如 `development`、`production` |
 | `APP_DEBUG` | 否 | 生产环境应设为 `false` |
 | `APP_HOST` | 否 | 默认 `0.0.0.0` |
@@ -92,6 +92,14 @@ DATABASE_URL=sqlite:///./ai_stock.db
 ```
 
 `.env`、数据库文件、Token 和任何真实密钥都不得提交到版本库。
+
+生产环境启用飞书登录时，例如系统访问地址为 `https://stock.example.com`，服务器配置必须为：
+
+```dotenv
+FEISHU_REDIRECT_URI=https://stock.example.com/auth/feishu/callback
+```
+
+同时在飞书开放平台对应应用的“安全设置/重定向 URL”中添加完全相同的地址。协议、域名、端口、路径和末尾斜杠任一不同都会触发飞书错误码 20029；修改 `.env` 后必须重启 Web 进程。
 
 ## 4. 本地启动
 

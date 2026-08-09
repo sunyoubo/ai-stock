@@ -13,7 +13,7 @@
 | 仪表盘 | `/dashboard`、`/api/v1/dashboard/summary` | `dashboard_service.py` | 多表聚合 |
 | 今日走势预测 | `/prediction/stocks`、`/prediction/indices`、`/api/v1/predictions`、`/api/v1/index-predictions` | 已确认交易日 07:50 为当天生成一次不可覆盖的 AI 联网预测快照；非交易日跳过、交易日历未知时失败关闭；20:00 更新结果、正确性和分析 | `predictions`、`prediction_indices`、`index_predictions`、`daily_quotes`、`ai_knowledge` |
 | 行业分析 | `/industry`、`/api/v1/industries` | 申万一级行业 + 科技/AI 主题赛道；AI TOP5 从全球上市与未上市公司统一筛选，每家公司同时分析行业发展良好时国内受益最大的 TOP3 A股上市公司及理由；管理员可重分析及手工调榜 | `industries`、`industry_valuations`、`industry_ai_analyses` |
-| 公司分析 | `/companies/listed`、`/companies/unlisted`、`/api/v1/companies` | 上市/未上市独立页面；`company_analysis_service.py`、可配置 OpenAI 兼容 AI 助手 | `analyzed_companies`、`company_listings`、`company_watches` |
+| 公司分析 | `/companies/listed`、`/companies/unlisted`、`/api/v1/companies` | 上市/未上市独立页面；公司公共资料全局共享，按公司全称或股票简称命中已有公司时只增加用户关注和私有备注、不重复调用 AI；仅首次创建公共公司资料时调用 AI | `analyzed_companies`、`company_listings`、`company_watches` |
 | 基金分析 | `/funds`、`/funds/stocks`、`/api/v1/funds`、`/api/v1/fund-holdings/stocks` | 覆盖股票型、指数型、ETF/LOF 等场内基金及港股基金；每日同步公开持仓和调仓差异，按股票代码汇总公司被哪些基金持有、持仓市值及增减持；持仓股支持用户私有置顶 | `equity_funds`、`fund_holdings`、`fund_adjustments`、`user_pins` |
 | IPO 监测 | `/ipo`、`/api/v1/ipo` | 支持手动添加公司并立即联网核实上市情况；每日任务更新常规 IPO 数据，并联网刷新全部手动跟踪及任一用户置顶公司的最新上市进展和消息；详情可生成带来源、持股比例的 AI TOP3 受益公司 | `ipo_companies`、`ipo_beneficiaries`、`user_pins` |
 | 高风险公司 | `/high-risk`、`/api/v1/high-risk` | `risk_scorer.py`、`high_risk_service.py`、`sync_high_risk.py` | `high_risk_companies` |

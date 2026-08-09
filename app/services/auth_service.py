@@ -2,6 +2,7 @@ import logging
 import re
 from typing import Optional, Dict
 from datetime import datetime, timezone
+from urllib.parse import urlencode
 
 import httpx
 from sqlalchemy import or_
@@ -28,15 +29,15 @@ class FeishuAuthService:
 
     @staticmethod
     def get_authorize_url() -> str:
-        if not settings.FEISHU_APP_ID:
+        if not settings.FEISHU_APP_ID or not settings.FEISHU_APP_SECRET or not settings.FEISHU_REDIRECT_URI:
             return ""
-        return (
-            f"{FEISHU_AUTH_URL}"
-            f"?app_id={settings.FEISHU_APP_ID}"
-            f"&redirect_uri={settings.FEISHU_REDIRECT_URI}"
-            f"&response_type=code"
-            f"&state=stock_analysis"
-        )
+        params = urlencode({
+            "app_id": settings.FEISHU_APP_ID,
+            "redirect_uri": settings.FEISHU_REDIRECT_URI.strip(),
+            "response_type": "code",
+            "state": "stock_analysis",
+        })
+        return f"{FEISHU_AUTH_URL}?{params}"
 
     def _get_app_access_token(self) -> Optional[str]:
         try:
