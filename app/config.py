@@ -4,7 +4,7 @@ from functools import lru_cache
 
 class Settings(BaseSettings):
     # Database
-    DATABASE_URL: str = "mysql+pymysql://root:12345678@localhost:3306/ai_stock?charset=utf8mb4"
+    DATABASE_URL: str
 
     # JWT
     JWT_SECRET_KEY: str = "dev-secret-key-change-in-production"

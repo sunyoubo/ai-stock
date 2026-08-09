@@ -55,7 +55,7 @@ update.sql          MySQL 生产数据库增量变更账本（只追加）
 
 ## 4. 运行模型
 
-配置由 `app/config.py` 从环境变量和根目录 `.env` 读取。默认端口为 8000，默认数据库配置指向本机 MySQL；Docker Compose 同时启动 MySQL 8 和 Web 服务。代码也支持 SQLite，适合本地冒烟和测试。
+配置由 `app/config.py` 从环境变量和根目录 `.env` 读取。`DATABASE_URL` 必须显式配置，代码不提供包含数据库凭据的默认连接串；默认端口为 8000。Docker Compose 同时启动 MySQL 8 和 Web 服务。代码也支持 SQLite，适合本地冒烟和测试。
 
 应用启动时会：
 
