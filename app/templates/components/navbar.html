@@ -1,0 +1,32 @@
+<header class="bg-white shadow-sm border-b border-gray-200 px-6 py-3 flex items-center justify-between">
+    <div>
+        <h2 class="text-lg font-semibold text-gray-800">{% block page_title %}{% endblock %}</h2>
+    </div>
+    <div class="flex items-center space-x-4" x-data="passwordMenu()">
+        {% if user %}
+        <div class="relative">
+            <button @click="open = !open" class="flex items-center space-x-2 text-sm text-gray-600 hover:text-gray-800">
+                {% if user.avatar_url %}
+                <img src="{{ user.avatar_url }}" class="w-8 h-8 rounded-full" alt="">
+                {% else %}
+                <div class="w-8 h-8 rounded-full bg-blue-500 flex items-center justify-center text-white text-sm font-medium">
+                    {{ user.name[0] if user.name else '?' }}
+                </div>
+                {% endif %}
+                <span>{{ user.name }}</span>
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+            </button>
+            <div x-show="open" @click.outside="open = false" x-transition class="absolute right-0 mt-2 w-48 bg-white rounded-lg shadow-lg py-1 z-50 border">
+                <div class="px-4 py-2 border-b">
+                    <p class="text-sm font-medium text-gray-700">{{ user.name }}</p>
+                    <p class="text-xs text-gray-400">{{ user.roles | join(', ') }}</p>
+                </div>
+                <button @click="open=false; passwordOpen=true" class="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">修改密码</button>
+                <a href="/logout" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">退出登录</a>
+            </div>
+        </div>
+        <div x-show="passwordOpen" x-cloak class="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" @click.self="passwordOpen=false"><div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl text-left"><h3 class="text-lg font-semibold text-gray-800">修改密码</h3><div class="mt-4 space-y-3"><input type="password" x-model="password.current_password" class="w-full rounded-lg border px-3 py-2" placeholder="当前密码（飞书账号首次设置可留空）"><input type="password" x-model="password.new_password" class="w-full rounded-lg border px-3 py-2" placeholder="新密码，至少6位"><input type="password" x-model="password.confirm_password" class="w-full rounded-lg border px-3 py-2" placeholder="再次输入新密码"></div><div class="mt-5 flex justify-end gap-3"><button @click="passwordOpen=false" class="rounded-lg border px-4 py-2">取消</button><button @click="savePassword()" :disabled="saving" class="rounded-lg bg-blue-600 px-4 py-2 text-white disabled:opacity-50" x-text="saving?'保存中…':'确认修改'"></button></div></div></div>
+        {% endif %}
+    </div>
+</header>
+<script>function passwordMenu(){return{open:false,passwordOpen:false,saving:false,password:{current_password:'',new_password:'',confirm_password:''},async savePassword(){if(this.password.new_password.length<6){showToast('新密码至少6位','error');return}if(this.password.new_password!==this.password.confirm_password){showToast('两次输入的新密码不一致','error');return}this.saving=true;try{await apiPut('/api/v1/users/me/password',this.password);this.passwordOpen=false;this.password={current_password:'',new_password:'',confirm_password:''};showToast('密码修改成功','success')}catch(e){showToast(e.message,'error')}finally{this.saving=false}}}}</script>

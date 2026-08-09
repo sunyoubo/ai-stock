@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}录入历史事件 - AI股市分析{% endblock %}
+{% block content %}
+<div x-data="eventCreateApp()">
+    <div class="mb-6">
+        <a href="/event" class="text-sm text-blue-600 hover:text-blue-800">&larr; 返回事件列表</a>
+        <h1 class="text-2xl font-bold text-gray-800 mt-2">录入历史事件</h1>
+    </div>
+
+    <form @submit.prevent="submitForm()" class="bg-white rounded-lg shadow-sm border p-6 max-w-3xl">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="md:col-span-2"><label class="block text-sm font-medium text-gray-700 mb-1">事件名称 *</label>
+                <input x-model="form.title" required class="w-full border rounded-lg px-3 py-2 text-sm" placeholder="如：美联储加息25基点"></div>
+            <div><label class="block text-sm font-medium text-gray-700 mb-1">事件日期 *</label>
+                <input type="date" x-model="form.event_date" required class="w-full border rounded-lg px-3 py-2 text-sm"></div>
+            <div><label class="block text-sm font-medium text-gray-700 mb-1">事件类别 *</label>
+                <select x-model="form.category" class="w-full border rounded-lg px-3 py-2 text-sm">
+                    <option value="macro_economy">宏观经济</option><option value="international">国际事件</option>
+                    <option value="domestic_policy">国内政策</option><option value="market">市场事件</option>
+                </select></div>
+            <div><label class="block text-sm font-medium text-gray-700 mb-1">子类别</label>
+                <input x-model="form.sub_category" class="w-full border rounded-lg px-3 py-2 text-sm" placeholder="如：货币政策"></div>
+            <div><label class="block text-sm font-medium text-gray-700 mb-1">关键词 (逗号分隔)</label>
+                <input x-model="form.keywords" class="w-full border rounded-lg px-3 py-2 text-sm" placeholder="如：降息,美联储,利率"></div>
+            <div class="md:col-span-2"><label class="block text-sm font-medium text-gray-700 mb-1">事件描述 *</label>
+                <textarea x-model="form.description" required rows="4" class="w-full border rounded-lg px-3 py-2 text-sm"></textarea></div>
+            <div class="md:col-span-2"><label class="block text-sm font-medium text-gray-700 mb-1">应对策略</label>
+                <textarea x-model="form.response_strategy" rows="3" class="w-full border rounded-lg px-3 py-2 text-sm"></textarea></div>
+            <div class="md:col-span-2"><label class="block text-sm font-medium text-gray-700 mb-1">经验总结</label>
+                <textarea x-model="form.lessons_learned" rows="3" class="w-full border rounded-lg px-3 py-2 text-sm"></textarea></div>
+        </div>
+
+        <div class="mt-6 flex items-center space-x-3">
+            <button type="submit" class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-medium">提交</button>
+            <a href="/event" class="px-6 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 text-sm">取消</a>
+        </div>
+    </form>
+</div>
+<script>
+function eventCreateApp() {
+    return {
+        form: { title: '', event_date: '', category: 'macro_economy', sub_category: '', description: '', keywords: '', response_strategy: '', lessons_learned: '' },
+        async submitForm() {
+            try {
+                const result = await apiPost('/api/v1/events', this.form);
+                if (result && result.id) {
+                    window.location.href = '/event/' + result.id;
+                } else {
+                    showToast('录入成功', 'success');
+                    window.location.href = '/event';
+                }
+            } catch (e) { showToast('录入失败: ' + e.message, 'error'); }
+        }
+    };
+}
+</script>
+{% endblock %}

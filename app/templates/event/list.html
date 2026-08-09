@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}历史事件分析 - AI股市分析{% endblock %}
+{% block content %}
+<div x-data="eventListApp()" x-init="loadData()">
+    <div class="flex items-center justify-between mb-6">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-800">历史事件影响分析</h1>
+            <p class="text-sm text-gray-500 mt-1">记录重大事件对股市的影响，为类似事件提供历史参考</p>
+        </div>
+        <a href="/event/create" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm">+ 录入事件</a>
+    </div>
+
+    <div class="bg-white rounded-lg shadow-sm border p-4 mb-6 flex flex-wrap items-center gap-4">
+        <select x-model="category" @change="loadData()" class="text-sm border rounded-lg px-3 py-1.5">
+            <option value="">全部类别</option>
+            <option value="macro_economy">宏观经济</option>
+            <option value="international">国际事件</option>
+            <option value="domestic_policy">国内政策</option>
+            <option value="market">市场事件</option>
+        </select>
+        <input type="text" x-model="keyword" @keyup.enter="loadData()" placeholder="搜索关键词..." class="text-sm border rounded-lg px-3 py-1.5 w-48">
+        <button @click="loadData()" class="text-sm bg-gray-100 px-3 py-1.5 rounded-lg hover:bg-gray-200">搜索</button>
+        <span class="ml-auto text-sm text-gray-500">共 <span class="font-bold" x-text="total"></span> 个事件</span>
+    </div>
+
+    <div class="space-y-4">
+        <template x-for="e in items" :key="e.id">
+            <a :href="'/event/' + e.id" class="bg-white rounded-lg shadow-sm border p-5 block hover:shadow-md transition-shadow">
+                <div class="flex items-start justify-between">
+                    <div class="flex-1">
+                        <div class="flex items-center space-x-2 mb-2">
+                            <span class="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700" x-text="e.category_label"></span>
+                            <span class="text-xs text-gray-400" x-text="e.event_date"></span>
+                            <template x-if="e.sub_category">
+                                <span class="text-xs text-gray-400" x-text="e.sub_category"></span>
+                            </template>
+                        </div>
+                        <h3 class="text-base font-semibold text-gray-800 mb-1" x-text="e.title"></h3>
+                        <p class="text-sm text-gray-500 line-clamp-2" x-text="e.description"></p>
+                        <template x-if="e.keywords">
+                            <div class="flex flex-wrap gap-1 mt-2">
+                                <template x-for="kw in e.keywords.split(',')" :key="kw">
+                                    <span class="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded" x-text="kw.trim()"></span>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+                    <svg class="w-5 h-5 text-gray-400 ml-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                </div>
+            </a>
+        </template>
+        <template x-if="items.length === 0">
+            <div class="bg-white rounded-lg shadow-sm border p-8 text-center text-gray-400">暂无历史事件记录</div>
+        </template>
+    </div>
+</div>
+<script>
+function eventListApp() {
+    return {
+        items: [], total: 0, category: '', keyword: '',
+        async loadData() {
+            try {
+                let url = `/api/v1/events?page=1&page_size=50`;
+                if (this.category) url += `&category=${this.category}`;
+                if (this.keyword) url += `&keyword=${encodeURIComponent(this.keyword)}`;
+                const data = await apiGet(url);
+                if (data) { this.items = data.items || []; this.total = data.total || 0; }
+            } catch (e) { console.error(e); }
+        }
+    };
+}
+</script>
+{% endblock %}

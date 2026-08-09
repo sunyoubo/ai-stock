@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% block title %}{{ company_page_title }} - 公司分析{% endblock %}
+{% block content %}
+<div x-data="companyAnalysisApp()" x-init="loadData()">
+    <div class="flex items-start justify-between mb-6 gap-4">
+        <div><h1 class="text-2xl font-bold text-gray-800">公司分析 · {{ company_page_title }}</h1>
+            <p class="text-sm text-gray-500 mt-1">当前仅展示{{ company_page_title }}；公共研究信息共享，个人备注仅自己可见。{% if 'admin' in user.roles %}管理员添加数量不限{% elif 'vip' in user.roles %}VIP 最多添加 5 个{{ company_page_title }}{% elif 'user' in user.roles %}普通用户最多添加 1 个{{ company_page_title }}{% else %}访客仅可查看{% endif %}</p></div>
+        {% if 'guest' not in user.roles %}<button @click="assistantOpen = true" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm">AI 助手添加公司</button>{% endif %}
+    </div>
+
+    <div class="bg-white rounded-lg shadow-sm border overflow-hidden">
+        <div class="overflow-x-auto"><table class="w-full {% if company_mode == 'listed' %}min-w-[3750px]{% else %}min-w-[2050px]{% endif %}">
+            <thead class="bg-gray-50 border-b"><tr>
+                <th class="px-3 py-3 text-left text-xs text-gray-500">公司名称</th>
+                {% if company_mode == 'listed' %}<th class="px-3 py-3 text-left text-xs text-gray-500">股票代码</th>{% endif %}
+                <th class="px-3 py-3 text-center text-xs text-gray-500">更新时间</th>
+                <th class="px-3 py-3 text-left text-xs text-gray-500">最新信息</th>
+                {% if company_mode == 'unlisted' %}
+                <th class="px-3 py-3 text-left text-xs text-gray-500">受益上市公司和原因</th>
+                {% endif %}
+                {% if company_mode == 'listed' %}
+                <th class="px-3 py-3 text-right text-xs text-gray-500">当前股价</th><th class="px-3 py-3 text-right text-xs text-gray-500">AI目标股价（未来1月）</th><th class="px-3 py-3 text-left text-xs text-gray-500">AI目标理由</th>
+                {% endif %}
+                {% if company_mode == 'listed' %}<th class="px-3 py-3 text-left text-xs text-gray-500">近期利好</th><th class="px-3 py-3 text-left text-xs text-gray-500">近期利空</th>{% endif %}
+                {% if company_mode == 'listed' %}<th class="px-3 py-3 text-left text-xs text-gray-500">上市交易所</th><th class="px-3 py-3 text-left text-xs text-gray-500">基金持仓与调仓</th>{% endif %}<th class="px-3 py-3 text-left text-xs text-gray-500">核心业务</th>
+                <th class="px-3 py-3 text-left text-xs text-gray-500">行业地位</th>{% if company_mode == 'unlisted' %}<th class="px-3 py-3 text-left text-xs text-gray-500">IPO阶段</th>{% endif %}<th class="px-3 py-3 text-center text-xs text-gray-500">风险等级</th><th class="px-3 py-3 text-left text-xs text-gray-500">风险信息</th>
+                {% if company_mode == 'listed' %}
+                <th class="px-3 py-3 text-right text-xs text-gray-500">动态市盈率</th><th class="px-3 py-3 text-right text-xs text-gray-500">动态市净率</th>
+                <th class="px-3 py-3 text-right text-xs text-gray-500">当前市值</th>
+                {% endif %}<th class="px-3 py-3 text-right text-xs text-gray-500">AI预计估值</th>
+                <th class="px-3 py-3 text-left text-xs text-gray-500">个人备注</th><th class="px-3 py-3 text-center text-xs text-gray-500">操作</th>
+            </tr></thead>
+            <tbody class="divide-y"><template x-for="item in items" :key="item.id"><tr class="align-top hover:bg-gray-50">
+                <td class="px-3 py-3 text-sm font-medium" x-text="item.company_name"></td>
+                {% if company_mode == 'listed' %}
+                <td class="px-3 py-3 text-sm whitespace-pre-line" x-text="listingText(item, 'stock_code')"></td>
+                {% endif %}
+                <td class="px-3 py-3 text-sm text-center whitespace-nowrap" x-text="formatUpdatedAt(item.latest_info_updated_at || item.ai_updated_at)"></td>
+                <td class="px-3 py-3 text-sm min-w-[260px] max-w-[360px]"><div x-effect="renderRich($el,item.latest_info)"></div></td>
+                {% if company_mode == 'unlisted' %}
+                <td class="px-3 py-3 text-sm min-w-[300px] max-w-[380px]">
+                    <template x-if="!(item.beneficiary_companies || []).length"><span class="text-gray-400">-</span></template>
+                    <div class="space-y-2"><template x-for="benefit in item.beneficiary_companies || []" :key="`${benefit.stock_code}-${benefit.company_name}`"><div class="rounded border border-gray-100 bg-gray-50 p-2"><div class="font-medium"><span x-text="benefit.company_name"></span><span class="ml-1 text-xs text-gray-400" x-text="benefit.stock_code || ''"></span></div><div class="mt-1 text-gray-600" x-effect="renderRich($el,benefit.reason)"></div></div></template></div>
+                </td>
+                {% endif %}
+                {% if company_mode == 'listed' %}
+                <td class="px-3 py-3 text-sm text-right whitespace-pre-line" x-text="listingNumber(item, 'current_price')"></td>
+                <td class="px-3 py-3 text-sm text-right whitespace-pre-line" x-text="listingNumber(item, 'ai_estimated_price')"></td>
+                <td class="px-3 py-3 text-sm min-w-[280px] max-w-[400px]"><div x-effect="renderRich($el,listingText(item,'ai_target_reason'))"></div></td>
+                {% endif %}
+                {% if company_mode == 'listed' %}<td class="px-3 py-3 text-sm text-green-700 min-w-[220px] max-w-[300px]"><div x-effect="renderRich($el,item.recent_positive)"></div></td><td class="px-3 py-3 text-sm text-red-700 min-w-[220px] max-w-[300px]"><div x-effect="renderRich($el,item.recent_negative)"></div></td>{% endif %}
+                {% if company_mode == 'listed' %}
+                <td class="px-3 py-3 text-sm whitespace-pre-line" x-text="listingText(item, 'exchange')"></td>
+                <td class="px-3 py-3 text-sm min-w-[360px] max-w-[460px]"><div class="mb-2 font-medium text-gray-600">最新持仓</div><template x-for="h in (item.fund_activity?.holdings||[]).slice(0,8)" :key="h.fund_code"><div class="border-t py-1"><span x-text="h.fund_name"></span><b class="float-right" x-text="h.holding_ratio==null?'-':h.holding_ratio+'%'"></b></div></template><span x-show="!(item.fund_activity?.holdings||[]).length" class="text-gray-400">暂无关联基金持仓</span><div class="mb-1 mt-3 font-medium text-gray-600">最近调仓</div><template x-for="a in (item.fund_activity?.adjustments||[]).slice(0,8)" :key="`${a.fund_code}-${a.report_period}-${a.action}`"><div class="border-t py-1"><span x-text="a.fund_name"></span><span class="float-right" :class="['new','increase'].includes(a.action)?'text-red-600':'text-green-600'" x-text="`${fundAction(a.action)} ${a.ratio_change==null?'':a.ratio_change+'%'}`"></span></div></template></td>
+                {% endif %}
+                <td class="px-3 py-3 text-sm min-w-[220px] max-w-[320px]"><div x-effect="renderRich($el,item.core_business)"></div></td><td class="px-3 py-3 text-sm min-w-[220px] max-w-[320px]"><div x-effect="renderRich($el,item.industry_position)"></div></td>
+                {% if company_mode == 'unlisted' %}<td class="px-3 py-3 text-sm min-w-[180px] max-w-[280px]"><div x-effect="renderRich($el,item.ipo_stage)"></div></td>{% endif %}
+                <td class="px-3 py-3 text-center"><span class="text-xs px-2 py-1 rounded-full whitespace-nowrap" :class="riskLevelClass(item.risk_level)" x-text="item.risk_level_label"></span></td>
+                <td class="px-3 py-3 text-sm text-red-700 min-w-[280px] max-w-[420px]"><div x-effect="renderRich($el,item.risk_info)"></div></td>
+                {% if company_mode == 'listed' %}
+                <td class="px-3 py-3 text-sm text-right whitespace-pre-line" x-text="listingNumber(item, 'dynamic_pe')"></td><td class="px-3 py-3 text-sm text-right whitespace-pre-line" x-text="listingNumber(item, 'dynamic_pb')"></td>
+                <td class="px-3 py-3 text-sm text-right whitespace-pre-line" x-text="listingNumber(item, 'current_market_cap', '亿元')"></td>
+                {% endif %}
+                <td class="px-3 py-3 text-sm text-right" x-text="item.ai_estimated_valuation != null ? item.ai_estimated_valuation + '亿元' : '-'"></td>
+                <td class="px-3 py-3"><textarea x-model="item.personal_note" @blur="saveNote(item)" rows="3" class="w-48 border rounded px-2 py-1 text-sm" placeholder="仅自己可见"></textarea></td>
+                <td class="px-3 py-3 text-center whitespace-nowrap"><button @click="openRefresh(item)" class="text-blue-600 text-sm">AI更新</button><button @click="remove(item)" class="ml-3 text-red-600 text-sm">取消关注</button></td>
+            </tr></template><template x-if="items.length === 0"><tr><td colspan="{% if company_mode == 'listed' %}21{% else %}12{% endif %}" class="py-10 text-center text-gray-400">暂无{{ company_page_title }}，请使用 AI 助手添加</td></tr></template></tbody>
+        </table></div>
+        <div class="border-t px-4 py-3 flex items-center gap-3"><select x-model.number="pageSize" @change="page=1;loadData()" class="border rounded px-2 py-1 text-sm"><option :value="20">20</option><option :value="50">50</option><option :value="100">100</option></select>
+            <span class="text-sm text-gray-500" x-text="`共 ${total} 家，第 ${page}/${Math.max(totalPages,1)} 页`"></span>
+            <div class="ml-auto"><button @click="go(page-1)" :disabled="page<=1" class="border rounded px-3 py-1 text-sm disabled:opacity-40">上一页</button><button @click="go(page+1)" :disabled="page>=totalPages" class="ml-2 border rounded px-3 py-1 text-sm disabled:opacity-40">下一页</button></div></div>
+    </div>
+    <p class="text-xs text-gray-500 mt-4">AI 估值、未来1月目标股价及利好利空为模型研究结果，可能存在错误或滞后，仅供参考，不构成投资建议。</p>
+
+    <div x-show="refreshOpen" x-cloak class="fixed inset-0 z-50 bg-black bg-opacity-30 flex items-center justify-center p-4" @click.self="refreshOpen=false">
+        <div class="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
+            <div class="flex justify-between items-start"><div><h2 class="text-xl font-bold">AI 更新公司信息</h2><p class="text-sm text-gray-500 mt-1" x-text="updateTarget ? updateTarget.company_name : ''"></p></div><button @click="refreshOpen=false" class="text-gray-500">✕</button></div>
+            <div class="mt-6 grid grid-cols-1 md:grid-cols-3 gap-3">
+                <label class="border rounded-lg p-3 cursor-pointer" :class="updateMode==='all' ? 'border-blue-500 bg-blue-50' : ''"><input type="radio" x-model="updateMode" value="all" class="mr-2"><span class="font-medium">当前页面全量更新</span><p class="text-xs text-gray-500 mt-1 ml-5">只更新当前页面展示字段</p></label>
+                <label class="border rounded-lg p-3 cursor-pointer" :class="updateMode==='dynamic' ? 'border-blue-500 bg-blue-50' : ''"><input type="radio" x-model="updateMode" value="dynamic" class="mr-2"><span class="font-medium">动态字段</span><p class="text-xs text-gray-500 mt-1 ml-5" x-text="companyMode==='listed' ? '行情、估值、风险及近期动态' : '上市进度、估值、风险及最新信息'"></p></label>
+                <label class="border rounded-lg p-3 cursor-pointer" :class="updateMode==='selected' ? 'border-blue-500 bg-blue-50' : ''"><input type="radio" x-model="updateMode" value="selected" class="mr-2"><span class="font-medium">指定字段</span><p class="text-xs text-gray-500 mt-1 ml-5">只覆盖勾选内容</p></label>
+            </div>
+            <div x-show="updateMode==='selected'" class="mt-5 border rounded-lg p-4">
+                <p class="text-sm font-medium mb-3">选择需要更新的字段</p>
+                <div class="grid grid-cols-2 md:grid-cols-3 gap-3"><template x-for="field in visibleFieldOptions" :key="field.value"><label class="text-sm flex items-center"><input type="checkbox" x-model="selectedFields" :value="field.value" class="mr-2"><span x-text="field.label"></span></label></template></div>
+            </div>
+            <div class="mt-5"><label class="block text-sm font-medium mb-1">补充要求（可选）</label><textarea x-model="updateInstruction" maxlength="1000" rows="3" class="w-full border rounded-lg px-3 py-2 text-sm" placeholder="例如：重点关注最近30天公告；估值使用人民币口径"></textarea><p class="text-xs text-gray-400 text-right" x-text="`${updateInstruction.length}/1000`"></p></div>
+            <div class="mt-6 flex justify-end gap-3"><button @click="refreshOpen=false" class="px-4 py-2 border rounded-lg text-sm">取消</button><button @click="submitRefresh()" :disabled="refreshLoading" class="px-5 py-2 bg-blue-600 text-white rounded-lg text-sm disabled:opacity-50" x-text="refreshLoading ? 'AI更新中...' : '开始更新'"></button></div>
+        </div>
+    </div>
+
+    <div x-show="assistantOpen" x-cloak class="fixed inset-0 z-40 bg-black bg-opacity-30" @click.self="assistantOpen=false">
+        <aside class="absolute right-0 top-0 h-full w-full max-w-md bg-white shadow-xl p-6">
+            <div class="flex justify-between"><h2 class="text-xl font-bold">AI 公司助手</h2><button @click="assistantOpen=false" class="text-gray-500">✕</button></div>
+            <p class="text-sm text-gray-500 mt-2">输入公司名称，AI 将识别公司主体、多地上市信息并生成公共研究字段。</p>
+            <label class="block text-sm font-medium mt-6 mb-1">公司名称</label><input x-model="companyName" @keydown.enter="aiAdd()" class="w-full border rounded-lg px-3 py-2" placeholder="如 海南椰岛、字节跳动">
+            <label class="block text-sm font-medium mt-4 mb-1">个人备注（可选）</label><textarea x-model="personalNote" rows="3" class="w-full border rounded-lg px-3 py-2"></textarea>
+            <button @click="aiAdd()" :disabled="aiLoading" class="mt-5 w-full bg-blue-600 text-white rounded-lg py-2.5 disabled:opacity-50" x-text="aiLoading ? 'AI分析中，请稍候...' : '一键添加或更新'"></button>
+        </aside>
+    </div>
+</div>
+<script>
+function companyAnalysisApp() { return {
+    companyMode:'{{ company_mode }}',
+    items:[], total:0, page:1, pageSize:20, totalPages:0, assistantOpen:false, companyName:'', personalNote:'', aiLoading:false,
+    refreshOpen:false, refreshLoading:false, updateTarget:null, updateMode:'dynamic', selectedFields:[], updateInstruction:'',
+    commonFieldOptions:[
+        {value:'core_business',label:'核心业务'},{value:'industry_position',label:'行业地位'},{value:'risk_info',label:'风险信息'},{value:'latest_info',label:'最新信息'}
+    ],
+    listedFieldOptions:[
+        {value:'listing_info',label:'股票代码/交易所'},{value:'dynamic_pe',label:'动态市盈率'},{value:'dynamic_pb',label:'动态市净率'},
+        {value:'current_market_cap',label:'当前市值'},{value:'ai_estimated_valuation',label:'AI预计估值'},{value:'current_price',label:'当前股价'},
+        {value:'ai_estimated_price',label:'AI目标股价（未来1月）'},{value:'ai_target_reason',label:'AI目标理由'},{value:'recent_positive',label:'近期利好'},{value:'recent_negative',label:'近期利空'}
+    ],
+    unlistedFieldOptions:[
+        {value:'ipo_stage',label:'IPO阶段'},{value:'beneficiary_companies',label:'受益上市公司和原因'},{value:'ai_estimated_valuation',label:'AI预计估值'}
+    ],
+    get visibleFieldOptions(){return [...this.commonFieldOptions,...(this.companyMode==='listed'?this.listedFieldOptions:this.unlistedFieldOptions)];},
+    async loadData(){const d=await apiGet(`/api/v1/companies?page=${this.page}&page_size=${this.pageSize}&market_type=${this.companyMode}`);if(d){this.items=d.items||[];this.total=d.total||0;this.totalPages=d.total_pages||0;}},
+    isUnlisted(i){const rows=i.listings||[];return rows.length===0||rows.every(x=>x.exchange==='未上市');},
+    listingText(i,f){if(this.isUnlisted(i))return '-';return (i.listings||[]).map(x=>x[f]||'-').join('\n')||'-';},
+    listingNumber(i,f,u=''){
+        if(this.isUnlisted(i))return '-';
+        const rows=i.listings||[];
+        if(rows.length===1)return rows[0][f]!=null?`${rows[0][f]}${u}`:'-';
+        return rows.map(x=>x[f]!=null?`${x.exchange}: ${x[f]}${u}`:`${x.exchange}: -`).join('\n')||'-';
+    },
+    formatUpdatedAt(value){if(!value)return '-';const text=String(value).replace('T',' ');return text.length>=19?text.slice(0,19):text;},
+    riskLevelClass(level){return level==='high'?'bg-red-100 text-red-700':level==='medium'?'bg-yellow-100 text-yellow-700':level==='low'?'bg-green-100 text-green-700':'bg-gray-100 text-gray-500';},
+    fundAction(value){return{new:'新进',exit:'退出',increase:'增持',decrease:'减持'}[value]||value;},
+    renderRich(el,value){
+        const raw=String(value||'').trim();el.replaceChildren();
+        if(!raw){el.textContent='-';return;}
+        const normalized=raw.replace(/\r/g,'').replace(/\s*[；;]\s*/g,'\n').replace(/(^|\n)\s*[-*•]\s*/g,'\n').replace(/(^|\n)\s*\d+[.、]\s*/g,'\n');
+        const entries=normalized.split(/\n+/).map(x=>x.trim()).filter(Boolean);
+        const token=/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s，。；;、）)\]】]+)/g;
+        entries.forEach((entry,index)=>{
+            token.lastIndex=0;
+            const row=document.createElement('div');row.className='flex items-start gap-2 py-1.5'+(index?' border-t border-gray-100':'');
+            if(entries.length>1){const dot=document.createElement('span');dot.className='mt-1 text-gray-400';dot.textContent='•';row.appendChild(dot);}
+            const content=document.createElement('span');content.className='min-w-0 leading-6';let last=0,match;
+            while((match=token.exec(entry))!==null){if(match.index>last)content.appendChild(document.createTextNode(entry.slice(last,match.index)));const link=document.createElement('a');link.href=match[2]||match[3];link.target='_blank';link.rel='noopener noreferrer';link.className='mx-1 text-blue-600 hover:text-blue-800 hover:underline';link.textContent=match[1]||'查看来源';content.appendChild(link);last=token.lastIndex;}
+            if(last<entry.length)content.appendChild(document.createTextNode(entry.slice(last)));row.appendChild(content);el.appendChild(row);
+        });
+    },
+    go(p){if(p<1||p>this.totalPages)return;this.page=p;this.loadData();},
+    async aiAdd(){if(!this.companyName.trim()){showToast('请输入公司名称','error');return;}this.aiLoading=true;try{await apiPost('/api/v1/companies/ai-upsert',{company_name:this.companyName,personal_note:this.personalNote});this.assistantOpen=false;this.companyName='';this.personalNote='';this.page=1;await this.loadData();showToast('公司已添加','success');}catch(e){showToast(e.message,'error');}finally{this.aiLoading=false;}},
+    openRefresh(i){this.updateTarget=i;this.updateMode='dynamic';this.selectedFields=[];this.updateInstruction='';this.refreshOpen=true;},
+    async submitRefresh(){
+        if(this.updateMode==='selected'&&!this.selectedFields.length){showToast('请至少选择一个字段','error');return;}
+        this.refreshLoading=true;
+        try{await apiPost(`/api/v1/companies/${this.updateTarget.id}/ai-refresh`,{mode:this.updateMode,fields:this.selectedFields,instruction:this.updateInstruction});this.refreshOpen=false;await this.loadData();showToast('公司信息已更新','success');}
+        catch(e){showToast(e.message,'error');}finally{this.refreshLoading=false;}
+    },
+    async saveNote(i){try{await apiPut(`/api/v1/companies/${i.id}/note`,{personal_note:i.personal_note});showToast('备注已保存','success');}catch(e){showToast(e.message,'error');}},
+    async remove(i){if(!confirm(`取消关注 ${i.company_name}？共享公司资料不会删除。`))return;await apiDelete(`/api/v1/companies/${i.id}/watch`);await this.loadData();}
+};}
+</script>
+{% endblock %}

@@ -1,0 +1,6 @@
+# Created by pytest automatically.
+.qoder
+.venv
+.pytest_cache
+*.db
+*.db-*

@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}行业详情 - AI股市分析{% endblock %}
+{% block content %}
+<div x-data="industryDetailApp('{{ industry_code }}')" x-init="loadData()">
+    <div class="mb-6">
+        <a href="/industry" class="text-sm text-blue-600 hover:text-blue-800">&larr; 返回行业列表</a>
+        <h1 class="text-2xl font-bold text-gray-800 mt-2" x-text="industry.name || '行业详情'"></h1>
+        <p class="text-sm text-gray-400" x-text="'分析日期: ' + (analysisDate || '-')"></p>
+        <div x-show="industry.potential_score" class="mt-3 bg-purple-50 border border-purple-100 rounded-lg p-3">
+            <span class="text-sm font-bold text-purple-700" x-text="'未来潜力评分 ' + industry.potential_score + '/100'"></span>
+            <p class="text-sm text-gray-600 mt-1" x-text="industry.potential_summary"></p>
+            <p class="text-xs text-gray-400 mt-1">仅供赛道研究参考，不构成投资建议。</p>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <template x-for="item in top3" :key="item.stock_code">
+            <div class="bg-white rounded-lg shadow-sm border p-6">
+                <div class="flex items-center justify-between mb-4">
+                    <span class="text-xs font-bold text-white px-3 py-1 rounded-full"
+                        :class="item.rank === 1 ? 'bg-yellow-500' : item.rank === 2 ? 'bg-gray-400' : 'bg-yellow-700'"
+                        x-text="'TOP ' + item.rank"></span>
+                    <span class="text-2xl font-bold text-blue-600" x-text="item.total_score.toFixed(1) + '分'"></span>
+                </div>
+                <h3 class="text-lg font-semibold text-gray-800" x-text="item.stock_name"></h3>
+                <p class="text-sm text-gray-400 mb-4" x-text="item.stock_code"></p>
+                <div id="" class="h-48 mb-4" :id="'radar-' + item.stock_code"></div>
+                <div class="space-y-2 text-sm">
+                    <div class="flex justify-between"><span class="text-gray-500">PE估值</span><span class="font-medium" x-text="item.pe_score.toFixed(1)"></span></div>
+                    <div class="flex justify-between"><span class="text-gray-500">PB估值</span><span class="font-medium" x-text="item.pb_score.toFixed(1)"></span></div>
+                    <div class="flex justify-between"><span class="text-gray-500">ROE盈利</span><span class="font-medium" x-text="item.roe_score.toFixed(1)"></span></div>
+                    <div class="flex justify-between"><span class="text-gray-500">成长性</span><span class="font-medium" x-text="item.growth_score.toFixed(1)"></span></div>
+                    <div class="flex justify-between"><span class="text-gray-500">财务健康</span><span class="font-medium" x-text="item.financial_health_score.toFixed(1)"></span></div>
+                </div>
+                <p class="text-xs text-gray-500 mt-3" x-text="item.analysis_summary"></p>
+            </div>
+        </template>
+    </div>
+    <template x-if="top3.length === 0">
+        <div class="bg-white rounded-lg shadow-sm border p-8 text-center text-gray-400">暂无该行业的分析数据</div>
+    </template>
+</div>
+<script>
+function industryDetailApp(code) {
+    return {
+        industry: {},
+        top3: [],
+        analysisDate: null,
+        async loadData() {
+            try {
+                const data = await apiGet(`/api/v1/industries/${code}/top3`);
+                if (data) {
+                    this.industry = data.industry || {};
+                    this.top3 = data.top3 || [];
+                    this.analysisDate = data.analysis_date;
+                    this.$nextTick(() => {
+                        this.top3.forEach(item => {
+                            const indicators = [
+                                { name: 'PE估值', max: 100 }, { name: 'PB估值', max: 100 },
+                                { name: 'ROE盈利', max: 100 }, { name: '成长性', max: 100 },
+                                { name: '财务健康', max: 100 },
+                            ];
+                            renderRadarChart('radar-' + item.stock_code, indicators,
+                                [{ name: item.stock_name, values: [item.pe_score, item.pb_score, item.roe_score, item.growth_score, item.financial_health_score] }]);
+                        });
+                    });
+                }
+            } catch (e) { console.error(e); }
+        }
+    };
+}
+</script>
+{% endblock %}

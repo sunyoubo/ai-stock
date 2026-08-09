@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}AI配置 - AI股市分析{% endblock %}
+{% block content %}
+<div x-data="systemConfigApp()" x-init="load()" class="max-w-3xl">
+    <h1 class="text-2xl font-bold text-gray-800">AI管理 · AI配置</h1>
+    <p class="text-sm text-gray-500 mt-1 mb-6">仅管理员可访问。AI 密钥加密保存且不会返回明文。</p>
+    <div class="bg-white border rounded-lg shadow-sm p-6 space-y-5">
+        <h2 class="text-lg font-semibold">AI助手配置</h2>
+        <div><label class="block text-sm font-medium text-gray-700 mb-1">OpenAI 兼容接口地址</label>
+            <input x-model="form.base_url" class="w-full border rounded-lg px-3 py-2" placeholder="https://api.deepseek.com"></div>
+        <div><label class="block text-sm font-medium text-gray-700 mb-1">模型名称</label>
+            <input x-model="form.model" class="w-full border rounded-lg px-3 py-2" placeholder="deepseek-v4-flash"></div>
+        <div><label class="block text-sm font-medium text-gray-700 mb-1">SK 密钥</label>
+            <input x-model="form.api_key" type="password" autocomplete="new-password" class="w-full border rounded-lg px-3 py-2" :placeholder="masked || '请输入 API Key'">
+            <p class="text-xs text-gray-500 mt-1">留空表示保留当前密钥；配置状态：<span x-text="configured ? '已配置' : '未配置'"></span></p></div>
+        <div class="border-t pt-5"><h3 class="font-semibold">联网搜索</h3><p class="text-xs text-gray-500 mt-1">使用 DeepSeek 原生联网搜索；每次分析均强制执行。搜索未执行或请求失败时不会更新公司数据，无需配置第三方搜索密钥。</p></div>
+        <button @click="save()" :disabled="saving" class="px-5 py-2 bg-blue-600 text-white rounded-lg disabled:opacity-50" x-text="saving ? '保存中...' : '保存配置'"></button>
+    </div>
+</div>
+<script>
+function systemConfigApp() {
+    return {
+        form: { base_url: '', model: '', api_key: '' }, configured: false, masked: '', saving: false,
+        async load() {
+            const data = await apiGet('/api/v1/admin/ai/config');
+            if (data) { this.form.base_url = data.base_url; this.form.model = data.model; this.configured = data.api_key_configured; this.masked = data.api_key_masked; }
+        },
+        async save() {
+            this.saving = true;
+            try {
+                const data = await apiPut('/api/v1/admin/ai/config', this.form);
+                this.form.api_key = ''; this.configured = data.api_key_configured; this.masked = data.api_key_masked;
+                showToast('配置已保存', 'success');
+            } catch (e) { showToast(e.message, 'error'); } finally { this.saving = false; }
+        }
+    };
+}
+</script>
+{% endblock %}

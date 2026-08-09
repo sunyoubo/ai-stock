@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}用户管理 - AI股市分析{% endblock %}
+{% block content %}
+<div x-data="adminUsersApp()" x-init="loadData()">
+    <div class="mb-6">
+        <h1 class="text-2xl font-bold text-gray-800">用户管理</h1>
+        <p class="text-sm text-gray-500 mt-1">管理系统用户账号和权限</p>
+    </div>
+
+    <div class="bg-white rounded-lg shadow-sm border overflow-hidden">
+        <table class="w-full">
+            <thead class="bg-gray-50 border-b">
+                <tr>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">用户</th>
+                    <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">角色</th>
+                    <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">状态</th>
+                    <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">最后登录</th>
+                    <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">操作</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100">
+                <template x-for="u in users" :key="u.id">
+                    <tr class="hover:bg-gray-50">
+                        <td class="px-4 py-3">
+                            <div class="text-sm font-medium text-gray-800" x-text="u.name"></div>
+                            <div class="text-xs text-gray-400" x-text="u.email || u.username"></div>
+                        </td>
+                        <td class="px-4 py-3 text-center">
+                            <select :value="u.roles[0] || 'user'" @change="updateRole(u.id, $event.target.value)"
+                                class="text-xs border rounded px-2 py-1">
+                                <option value="admin">管理员</option>
+                                <option value="vip">VIP</option>
+                                <option value="user">普通用户</option>
+                                <option value="guest">访客</option>
+                            </select>
+                        </td>
+                        <td class="px-4 py-3 text-center">
+                            <span class="text-xs px-2 py-0.5 rounded-full"
+                                :class="u.status === 'active' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'"
+                                x-text="u.status === 'active' ? '正常' : '已禁用'"></span>
+                        </td>
+                        <td class="px-4 py-3 text-center text-xs text-gray-500" x-text="u.last_login_at || '-'"></td>
+                        <td class="px-4 py-3 text-center">
+                            <button @click="resetPassword(u)" class="text-xs px-2 py-1 rounded text-blue-600 hover:bg-blue-50">重置密码</button>
+                            <button @click="toggleStatus(u.id, u.status)"
+                                class="ml-2 text-xs px-2 py-1 rounded"
+                                :class="u.status === 'active' ? 'text-red-600 hover:bg-red-50' : 'text-green-600 hover:bg-green-50'"
+                                x-text="u.status === 'active' ? '禁用' : '启用'"></button>
+                        </td>
+                    </tr>
+                </template>
+            </tbody>
+        </table>
+    </div>
+</div>
+<script>
+function adminUsersApp() {
+    return {
+        users: [],
+        async loadData() {
+            try {
+                const data = await apiGet('/api/v1/admin/users');
+                if (data) this.users = data.users || [];
+            } catch (e) { console.error(e); }
+        },
+        async updateRole(userId, roleCode) {
+            try {
+                await apiPut(`/api/v1/admin/users/${userId}/role`, { role_code: roleCode });
+                showToast('角色更新成功', 'success');
+                this.loadData();
+            } catch (e) { showToast('更新失败', 'error'); }
+        },
+        async toggleStatus(userId, currentStatus) {
+            const newStatus = currentStatus === 'active' ? 'disabled' : 'active';
+            try {
+                await apiPut(`/api/v1/admin/users/${userId}/status`, { status: newStatus });
+                showToast('状态更新成功', 'success');
+                this.loadData();
+            } catch (e) { showToast('更新失败', 'error'); }
+        },
+        async resetPassword(u) {
+            if (!confirm(`确认将“${u.name}”的密码重置为 123456？`)) return;
+            try { await apiPut(`/api/v1/admin/users/${u.id}/reset-password`, {}); showToast('密码已重置为 123456', 'success'); }
+            catch (e) { showToast(e.message, 'error'); }
+        }
+    };
+}
+</script>
+{% endblock %}

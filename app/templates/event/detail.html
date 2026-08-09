@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}事件详情 - AI股市分析{% endblock %}
+{% block content %}
+<div x-data="eventDetailApp({{ event_id }})" x-init="loadData()">
+    <div class="mb-6">
+        <a href="/event" class="text-sm text-blue-600 hover:text-blue-800">&larr; 返回事件列表</a>
+        <h1 class="text-2xl font-bold text-gray-800 mt-2" x-text="event.title || '事件详情'"></h1>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Event Info -->
+        <div class="lg:col-span-2 space-y-6">
+            <div class="bg-white rounded-lg shadow-sm border p-6">
+                <div class="flex items-center space-x-3 mb-4">
+                    <span class="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700" x-text="event.category_label"></span>
+                    <span class="text-sm text-gray-500" x-text="event.event_date"></span>
+                    <template x-if="event.sub_category"><span class="text-sm text-gray-400" x-text="event.sub_category"></span></template>
+                </div>
+                <div class="prose prose-sm max-w-none">
+                    <p class="text-gray-700 whitespace-pre-wrap" x-text="event.description"></p>
+                </div>
+                <template x-if="event.keywords">
+                    <div class="flex flex-wrap gap-1 mt-4 pt-4 border-t">
+                        <span class="text-xs text-gray-500 mr-1">关键词:</span>
+                        <template x-for="kw in event.keywords.split(',')" :key="kw">
+                            <span class="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded" x-text="kw.trim()"></span>
+                        </template>
+                    </div>
+                </template>
+            </div>
+
+            <!-- Market Impact -->
+            <div class="bg-white rounded-lg shadow-sm border p-6" x-show="impacts.length > 0">
+                <h3 class="text-lg font-semibold text-gray-800 mb-4">市场影响</h3>
+                <table class="w-full text-sm">
+                    <thead><tr class="border-b"><th class="py-2 text-left text-gray-500">市场</th><th class="py-2 text-center text-gray-500">时间区间</th><th class="py-2 text-right text-gray-500">指数涨跌幅</th><th class="py-2 text-right text-gray-500">北向资金(亿)</th></tr></thead>
+                    <tbody>
+                        <template x-for="i in impacts" :key="i.market + i.period">
+                            <tr class="border-b"><td class="py-2" x-text="i.market"></td>
+                                <td class="py-2 text-center" x-text="i.period === 'same_day' ? '当日' : i.period === '1_week' ? '1周后' : i.period === '1_month' ? '1月后' : '3月后'"></td>
+                                <td class="py-2 text-right" :class="(i.index_change_pct || 0) > 0 ? 'text-red-600' : 'text-green-600'" x-text="i.index_change_pct ? i.index_change_pct + '%' : '-'"></td>
+                                <td class="py-2 text-right" x-text="i.northbound_flow || '-'"></td></tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Strategy & Lessons -->
+            <div class="bg-white rounded-lg shadow-sm border p-6" x-show="event.response_strategy || event.lessons_learned">
+                <template x-if="event.response_strategy">
+                    <div class="mb-4"><h4 class="text-sm font-semibold text-gray-700 mb-2">应对策略</h4><p class="text-sm text-gray-600 whitespace-pre-wrap" x-text="event.response_strategy"></p></div>
+                </template>
+                <template x-if="event.lessons_learned">
+                    <div><h4 class="text-sm font-semibold text-gray-700 mb-2">经验总结</h4><p class="text-sm text-gray-600 whitespace-pre-wrap" x-text="event.lessons_learned"></p></div>
+                </template>
+            </div>
+        </div>
+
+        <!-- Similar Events -->
+        <div class="bg-white rounded-lg shadow-sm border p-6">
+            <h3 class="text-lg font-semibold text-gray-800 mb-4">相似历史事件</h3>
+            <template x-if="similarEvents.length > 0">
+                <div class="space-y-4">
+                    <template x-for="s in similarEvents" :key="s.id">
+                        <a :href="'/event/' + s.id" class="block p-3 border rounded-lg hover:bg-gray-50">
+                            <div class="flex items-center space-x-2 mb-1">
+                                <span class="text-xs bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded" x-text="s.category_label"></span>
+                                <span class="text-xs text-gray-400" x-text="s.event_date"></span>
+                            </div>
+                            <p class="text-sm font-medium text-gray-800" x-text="s.title"></p>
+                        </a>
+                    </template>
+                </div>
+            </template>
+            <template x-if="similarEvents.length === 0">
+                <p class="text-sm text-gray-400">暂无相似事件</p>
+            </template>
+        </div>
+    </div>
+</div>
+<script>
+function eventDetailApp(eventId) {
+    return {
+        event: {}, impacts: [], similarEvents: [],
+        async loadData() {
+            try {
+                const [detail, similar] = await Promise.all([
+                    apiGet(`/api/v1/events/${eventId}`),
+                    apiGet(`/api/v1/events/${eventId}/similar`),
+                ]);
+                if (detail) { this.event = detail.event || {}; this.impacts = detail.impacts || []; }
+                if (similar) { this.similarEvents = similar.similar_events || []; }
+            } catch (e) { console.error(e); }
+        }
+    };
+}
+</script>
+{% endblock %}

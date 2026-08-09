@@ -1,0 +1,97 @@
+<aside class="w-64 bg-gray-900 text-white flex-shrink-0 flex flex-col">
+    <div class="p-4 border-b border-gray-700">
+        <h1 class="text-lg font-bold">
+            <span class="text-blue-400">AI</span> 股市分析
+        </h1>
+        <p class="text-xs text-gray-400 mt-1">智能投资决策支持平台</p>
+    </div>
+    <nav class="flex-1 py-4 overflow-y-auto">
+        <ul class="space-y-1 px-3">
+            <li>
+                <a href="/dashboard" class="flex items-center px-3 py-2 rounded-lg text-sm {% if request.url.path == '/dashboard' %}bg-gray-700 text-white{% else %}text-gray-300 hover:bg-gray-800 hover:text-white{% endif %}">
+                    <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-4 0h4"/></svg>
+                    仪表盘
+                </a>
+            </li>
+            <li class="px-3 py-2 text-sm text-gray-300">
+                <div class="flex items-center font-medium">
+                    <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
+                    短期走势预测
+                </div>
+                <div class="ml-5 mt-2 space-y-1">
+                    <a href="/prediction/stocks" class="flex items-center px-2 py-1.5 rounded text-sm {% if request.url.path == '/prediction/stocks' %}bg-gray-700 text-white{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}"><svg class="w-4 h-4 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 12l3-3 3 2 4-5m2 3v10H5V5h10"/></svg>个股</a>
+                    <a href="/prediction/indices" class="flex items-center px-2 py-1.5 rounded text-sm {% if request.url.path == '/prediction/indices' %}bg-gray-700 text-white{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}"><svg class="w-4 h-4 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 19V9m5 10V5m5 14v-7m4 7H3"/></svg>指数</a>
+                </div>
+            </li>
+            <li>
+                <a href="/industry" class="flex items-center px-3 py-2 rounded-lg text-sm {% if '/industry' in request.url.path %}bg-gray-700 text-white{% else %}text-gray-300 hover:bg-gray-800 hover:text-white{% endif %}">
+                    <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
+                    行业价值分析
+                </a>
+            </li>
+            <li class="px-3 py-2 text-sm text-gray-300"><div class="flex items-center font-medium"><svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-2.21 0-4 .895-4 2s1.79 2 4 2 4 .895 4 2-1.79 2-4 2m0-8V6m0 10v2M5 4h14v16H5z"/></svg>基金分析</div><div class="ml-5 mt-2 space-y-1"><a href="/funds" class="flex items-center px-2 py-1.5 rounded text-sm {% if request.url.path == '/funds' %}bg-gray-700 text-white{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}"><svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>基金分析</a><a href="/funds/stocks" class="flex items-center px-2 py-1.5 rounded text-sm {% if request.url.path == '/funds/stocks' %}bg-gray-700 text-white{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}"><svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 19V9m5 10V5m5 14v-7m4 7H3"/></svg>持仓股分析</a></div></li>
+            <li class="px-3 py-2 text-sm text-gray-300">
+                <div class="flex items-center font-medium">
+                    <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 21h18M5 21V7l7-4 7 4v14M9 9h1m-1 4h1m4-4h1m-1 4h1M9 21v-4h6v4"/></svg>
+                    公司分析
+                </div>
+                <div class="ml-5 mt-2 space-y-1">
+                    <a href="/companies/listed" class="flex items-center px-2 py-1.5 rounded text-sm {% if request.url.path == '/companies/listed' %}bg-gray-700 text-white{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}"><svg class="w-4 h-4 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 20h14M7 20V8h10v12M9 5h6v3H9z"/></svg>上市公司</a>
+                    <a href="/companies/unlisted" class="flex items-center px-2 py-1.5 rounded text-sm {% if request.url.path == '/companies/unlisted' %}bg-gray-700 text-white{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}"><svg class="w-4 h-4 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6l4 2m5-2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>未上市公司</a>
+                </div>
+            </li>
+            <li>
+                <a href="/ipo" class="flex items-center px-3 py-2 rounded-lg text-sm {% if '/ipo' in request.url.path %}bg-gray-700 text-white{% else %}text-gray-300 hover:bg-gray-800 hover:text-white{% endif %}">
+                    <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    IPO 监测
+                </a>
+            </li>
+            <li>
+                <a href="/high-risk" class="flex items-center px-3 py-2 rounded-lg text-sm {% if '/high-risk' in request.url.path %}bg-gray-700 text-white{% else %}text-gray-300 hover:bg-gray-800 hover:text-white{% endif %}">
+                    <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z"/></svg>
+                    高风险监测
+                </a>
+            </li>
+            <li>
+                <a href="/event" class="flex items-center px-3 py-2 rounded-lg text-sm {% if '/event' in request.url.path %}bg-gray-700 text-white{% else %}text-gray-300 hover:bg-gray-800 hover:text-white{% endif %}">
+                    <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    历史事件分析
+                </a>
+            </li>
+            <li>
+                <a href="/tasks" class="flex items-center px-3 py-2 rounded-lg text-sm {% if '/tasks' in request.url.path %}bg-gray-700 text-white{% else %}text-gray-300 hover:bg-gray-800 hover:text-white{% endif %}">
+                    <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
+                    定时任务
+                </a>
+            </li>
+        </ul>
+
+        {% if user and 'admin' in user.roles %}
+        <div class="mt-6 px-3">
+            <p class="px-3 text-xs font-semibold text-gray-400 uppercase">管理</p>
+            <ul class="mt-2 space-y-1">
+                <li>
+                    <a href="/admin/users" class="flex items-center px-3 py-2 rounded-lg text-sm {% if request.url.path == '/admin/users' %}bg-gray-700 text-white{% else %}text-gray-300 hover:bg-gray-800 hover:text-white{% endif %}">
+                        <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+                        用户管理
+                    </a>
+                </li>
+                <li class="px-3 py-2 text-sm text-gray-300">
+                    <div class="flex items-center font-medium">
+                        <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                        AI管理
+                    </div>
+                    <div class="ml-5 mt-2 space-y-1">
+                        <a href="/admin/ai/config" class="flex items-center px-2 py-1.5 rounded text-sm {% if request.url.path == '/admin/ai/config' %}bg-gray-700 text-white{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}"><svg class="w-4 h-4 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7h10m4 0h2M4 17h2m4 0h10M14 5v4M6 15v4"/></svg>AI配置</a>
+                        <a href="/admin/ai/knowledge" class="flex items-center px-2 py-1.5 rounded text-sm {% if request.url.path == '/admin/ai/knowledge' %}bg-gray-700 text-white{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}"><svg class="w-4 h-4 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a2 2 0 012-2h5v16H6a2 2 0 00-2 2V5zm16 0a2 2 0 00-2-2h-5v16h5a2 2 0 012 2V5z"/></svg>AI知识库</a>
+                    </div>
+                </li>
+            </ul>
+        </div>
+        {% endif %}
+    </nav>
+    <div class="p-4 border-t border-gray-700 text-xs text-gray-500">
+        <p>投资有风险，入市需谨慎</p>
+        <p>所有预测仅供参考，不构成投资建议</p>
+    </div>
+</aside>
