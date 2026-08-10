@@ -473,3 +473,37 @@ def test_listed_company_pre_open_task_skips_closed_market(monkeypatch):
     result = listed_task.update_listed_companies_before_open()
     assert result["success"] is True
     assert result["reason"] == "non_trading_day"
+
+
+def test_ai_upsert_joins_list_recent_positive_negative_into_text(tmp_path, monkeypatch):
+    """回归：DeepSeek 返回数组格式的近期利好/利空时，必须写入 TEXT 标量，
+    否则 MySQL(PyMySQL) 会把列表展开成多列而报错 1241 Operand should contain 1 column(s)。"""
+    engine, db = _db(tmp_path)
+    result = _ai_result()
+    result["recent_positive"] = ["2026-08-03：回购护盘", "2026-08-05：机器人订单落地"]
+    result["recent_negative"] = ["高管减持", "原材料价格上涨"]
+    monkeypatch.setattr("app.services.company_ai_service.CompanyAIService.analyze", lambda self, name: result)
+    try:
+        created = CompanyAnalysisService(db).ai_upsert(1, "示例科技", watch_limit=1)
+        assert created["reused_existing"] is False
+        saved = db.query(AnalyzedCompany).one()
+        assert saved.recent_positive == "2026-08-03：回购护盘\n2026-08-05：机器人订单落地"
+        assert saved.recent_negative == "高管减持\n原材料价格上涨"
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_ai_upsert_keeps_string_recent_positive_negative_unchanged(tmp_path, monkeypatch):
+    """回归：AI 返回字符串格式时保持原样，兼容历史数据。"""
+    engine, db = _db(tmp_path)
+    result = _ai_result()
+    monkeypatch.setattr("app.services.company_ai_service.CompanyAIService.analyze", lambda self, name: result)
+    try:
+        CompanyAnalysisService(db).ai_upsert(1, "示例科技", watch_limit=1)
+        saved = db.query(AnalyzedCompany).one()
+        assert saved.recent_positive == "获得新订单"
+        assert saved.recent_negative == "竞争加剧"
+    finally:
+        db.close()
+        engine.dispose()

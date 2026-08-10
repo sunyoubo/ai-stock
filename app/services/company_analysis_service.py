@@ -289,9 +289,13 @@ class CompanyAnalysisService:
 
         for field in ("core_business", "industry_position", "risk_info", "latest_info", "recent_positive", "recent_negative"):
             if enabled(field) and field in data:
-                setattr(company, field, data.get(field))
+                value = data.get(field)
+                # DeepSeek 可能返回数组（每条利好/利空为一项）或字符串；TEXT 列必须写入标量。
+                if isinstance(value, list):
+                    value = "\n".join(str(item).strip() for item in value if str(item).strip())
+                setattr(company, field, value or None)
                 if field == "risk_info":
-                    company.risk_level = _derive_risk_level(data.get(field))
+                    company.risk_level = _derive_risk_level(value)
                 if field == "latest_info":
                     company.latest_info_updated_at = datetime.utcnow()
         if enabled("ipo_stage") and "ipo_stage" in data:
