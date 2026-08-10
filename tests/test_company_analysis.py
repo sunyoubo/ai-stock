@@ -111,6 +111,51 @@ def test_existing_unlisted_company_is_shared_without_ai_and_notes_stay_private(t
         engine.dispose()
 
 
+@pytest.mark.parametrize(
+    ("market_type", "expected_exchange"),
+    [("listed", "待核实"), ("unlisted", "未上市")],
+)
+def test_company_and_private_note_are_committed_before_ai_failure(
+    tmp_path, monkeypatch, market_type, expected_exchange,
+):
+    engine = create_engine(f"sqlite:///{tmp_path / f'fallback-{market_type}.db'}")
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine)
+    db = factory()
+
+    def fail_after_checking_persisted_data(self, name):
+        observer = factory()
+        try:
+            saved = observer.query(AnalyzedCompany).filter_by(company_name=name).one()
+            watch = observer.query(CompanyWatch).filter_by(user_id=9, company_id=saved.id).one()
+            listing = observer.query(CompanyListing).filter_by(company_id=saved.id).one()
+            assert watch.personal_note == "模型失败也要保留"
+            assert listing.exchange == expected_exchange
+        finally:
+            observer.close()
+        raise RuntimeError("simulated model outage")
+
+    monkeypatch.setattr(
+        "app.services.company_ai_service.CompanyAIService.analyze",
+        fail_after_checking_persisted_data,
+    )
+    try:
+        result = CompanyAnalysisService(db).ai_upsert(
+            9, f"模型失败{market_type}公司", "模型失败也要保留",
+            watch_limit=1, requested_market_type=market_type,
+        )
+
+        assert result["ai_analysis_succeeded"] is False
+        assert result["personal_note"] == "模型失败也要保留"
+        assert result["listings"][0]["exchange"] == expected_exchange
+        page = CompanyAnalysisService(db).get_list(9, market_type=market_type)
+        assert page["total"] == 1
+        assert page["items"][0]["company_name"] == f"模型失败{market_type}公司"
+    finally:
+        db.close()
+        engine.dispose()
+
+
 def test_company_watch_limit_is_enforced_per_market_type(tmp_path, monkeypatch):
     engine, db = _db(tmp_path)
     result = _ai_result()

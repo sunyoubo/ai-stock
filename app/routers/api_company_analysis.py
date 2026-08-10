@@ -33,6 +33,7 @@ def ai_upsert_company(data: dict = Body(...), user: dict = Depends(require_auth)
     return _execute(lambda: service.ai_upsert(
         user["id"], data.get("company_name"), data.get("personal_note"),
         watch_limit=company_watch_limit(user.get("roles")),
+        requested_market_type=data.get("market_type"),
     ))
 
 

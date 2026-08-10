@@ -92,7 +92,7 @@
     <div x-show="assistantOpen" x-cloak class="fixed inset-0 z-40 bg-black bg-opacity-30" @click.self="assistantOpen=false">
         <aside class="absolute right-0 top-0 h-full w-full max-w-md bg-white shadow-xl p-6">
             <div class="flex justify-between"><h2 class="text-xl font-bold">AI 公司助手</h2><button @click="assistantOpen=false" class="text-gray-500">✕</button></div>
-            <p class="text-sm text-gray-500 mt-2">输入公司名称，AI 将识别公司主体、多地上市信息并生成公共研究字段。</p>
+            <p class="text-sm text-gray-500 mt-2">输入公司名称后会先保存公司和个人关注；已有共享资料时直接复用，首次添加再由 AI 补充公共研究字段。AI 失败不会丢失公司，可稍后重试。</p>
             <label class="block text-sm font-medium mt-6 mb-1">公司名称</label><input x-model="companyName" @keydown.enter="aiAdd()" class="w-full border rounded-lg px-3 py-2" placeholder="如 海南椰岛、字节跳动">
             <label class="block text-sm font-medium mt-4 mb-1">个人备注（可选）</label><textarea x-model="personalNote" rows="3" class="w-full border rounded-lg px-3 py-2"></textarea>
             <button @click="aiAdd()" :disabled="aiLoading" class="mt-5 w-full bg-blue-600 text-white rounded-lg py-2.5 disabled:opacity-50" x-text="aiLoading ? 'AI分析中，请稍候...' : '一键添加或更新'"></button>
@@ -144,7 +144,7 @@ function companyAnalysisApp() { return {
         });
     },
     go(p){if(p<1||p>this.totalPages)return;this.page=p;this.loadData();},
-    async aiAdd(){if(!this.companyName.trim()){showToast('请输入公司名称','error');return;}this.aiLoading=true;try{const result=await apiPost('/api/v1/companies/ai-upsert',{company_name:this.companyName,personal_note:this.personalNote});this.assistantOpen=false;this.companyName='';this.personalNote='';this.page=1;await this.loadData();showToast(result?.reused_existing?'已添加共享公司资料，无需重复AI分析':'公司已添加并完成AI分析','success');}catch(e){showToast(e.message,'error');}finally{this.aiLoading=false;}},
+    async aiAdd(){if(!this.companyName.trim()){showToast('请输入公司名称','error');return;}this.aiLoading=true;try{const result=await apiPost('/api/v1/companies/ai-upsert',{company_name:this.companyName,personal_note:this.personalNote,market_type:this.companyMode});this.assistantOpen=false;this.companyName='';this.personalNote='';this.page=1;await this.loadData();if(result?.ai_analysis_succeeded===false){showToast(result.ai_message||'公司已保存，但AI分析失败，可稍后重试','warning')}else{showToast(result?.reused_existing?'已添加共享公司资料，无需重复AI分析':'公司已添加并完成AI分析','success')}}catch(e){showToast(e.message,'error');}finally{this.aiLoading=false;}},
     openRefresh(i){this.updateTarget=i;this.updateMode='dynamic';this.selectedFields=[];this.updateInstruction='';this.refreshOpen=true;},
     async submitRefresh(){
         if(this.updateMode==='selected'&&!this.selectedFields.length){showToast('请至少选择一个字段','error');return;}

@@ -1,5 +1,6 @@
 from datetime import datetime
 import json
+import logging
 from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import or_
@@ -10,6 +11,9 @@ from app.models.high_risk import HighRiskCompany
 from app.models.fund import EquityFund, FundAdjustment, FundHolding
 from app.core.timezone import format_shanghai
 from app.services.company_ai_service import CompanyAIService
+
+
+logger = logging.getLogger(__name__)
 
 
 COMPANY_FIELDS = {
@@ -130,11 +134,17 @@ class CompanyAnalysisService:
             "items": [self._format(watch) for watch in watches],
         }
 
-    def ai_upsert(self, user_id, company_name, personal_note=None, watch_limit=None):
-        """复用已有共享公司；仅在公司不存在时调用 AI 创建公共资料。"""
+    def ai_upsert(
+        self, user_id, company_name, personal_note=None, watch_limit=None,
+        requested_market_type=None,
+    ):
+        """先保存公司和关注关系，再尝试用 AI 补充共享公共资料。"""
         name = (company_name or "").strip()
         if not name:
             raise ValueError("请输入公司名称")
+        market_type = requested_market_type or "listed"
+        if market_type not in {"listed", "unlisted"}:
+            raise ValueError("无效的公司上市状态")
 
         # 公司全称和已知股票简称都属于共享身份。命中后只新增当前用户的关注
         # 及私有备注，禁止因为另一个用户关注而重复调用 AI 或覆盖共享资料。
@@ -144,11 +154,45 @@ class CompanyAnalysisService:
                 user_id, company, personal_note, watch_limit, reused_existing=True,
             )
 
-        data = CompanyAIService(self.db).analyze(name)
+        # 先提交占位公司与用户关注。即使模型超时、联网搜索失败或返回异常，
+        # 用户刚添加的公司和个人备注也不会丢失。
+        company = AnalyzedCompany(company_name=name)
+        self.db.add(company)
+        self.db.flush()
+        placeholder_exchange = "待核实" if market_type == "listed" else "未上市"
+        self.db.add(CompanyListing(
+            company_id=company.id,
+            exchange=placeholder_exchange,
+            listing_status="pending" if market_type == "listed" else "unlisted",
+        ))
+        initial_result = self._attach_watch(
+            user_id, company, personal_note, watch_limit,
+            reused_existing=False, market_type=market_type,
+        )
+
+        try:
+            data = CompanyAIService(self.db).analyze(name)
+        except Exception:
+            self.db.rollback()
+            logger.exception("AI company analysis failed after company was persisted: company_id=%s", company.id)
+            watch = self.db.query(CompanyWatch).filter_by(
+                user_id=user_id, company_id=company.id
+            ).first()
+            result = self._format(watch) if watch else initial_result
+            result.update({
+                "reused_existing": False,
+                "ai_analysis_succeeded": False,
+                "ai_message": "公司已保存，AI分析失败，可稍后点击AI更新重试",
+            })
+            return result
+
         canonical_name = data.get("company_name", name).strip()
-        company = self.db.query(AnalyzedCompany).filter(AnalyzedCompany.company_name == canonical_name).first()
-        # 名称可能存在简称/曾用名差异，再以任一交易所+股票代码识别共享主体。
-        if not company:
+        resolved_company = self.db.query(AnalyzedCompany).filter(
+            AnalyzedCompany.id != company.id,
+            AnalyzedCompany.company_name == canonical_name,
+        ).first()
+        # AI 返回法定名称后，再以交易所和股票代码识别可能已存在的共享主体。
+        if not resolved_company:
             for item in data.get("listings") or []:
                 code = str(item.get("stock_code") or "").strip()
                 exchange = str(item.get("exchange") or "").strip()
@@ -156,22 +200,51 @@ class CompanyAnalysisService:
                     existing_listing = self.db.query(CompanyListing).filter_by(
                         exchange=exchange, stock_code=code
                     ).first()
-                    if existing_listing:
-                        company = existing_listing.company
+                    if existing_listing and existing_listing.company_id != company.id:
+                        resolved_company = existing_listing.company
                         break
-        if not company:
-            company = AnalyzedCompany(company_name=canonical_name)
-            self.db.add(company)
+
+        if resolved_company:
+            placeholder_watch = self.db.query(CompanyWatch).filter_by(
+                user_id=user_id, company_id=company.id
+            ).first()
+            target_watch = self.db.query(CompanyWatch).filter_by(
+                user_id=user_id, company_id=resolved_company.id
+            ).first()
+            if target_watch:
+                if personal_note is not None:
+                    target_watch.personal_note = personal_note
+                if placeholder_watch:
+                    self.db.delete(placeholder_watch)
+            elif placeholder_watch:
+                placeholder_watch.company_id = resolved_company.id
+                target_watch = placeholder_watch
+            self.db.delete(company)
+            self.db.commit()
+            self.db.refresh(target_watch)
+            result = self._format(target_watch)
+            result.update({"reused_existing": True, "ai_analysis_succeeded": True})
+            return result
+
+        if canonical_name and canonical_name != company.company_name:
+            company.company_name = canonical_name
+        # 上市公司的“待核实”记录只用于模型失败时保证页面可见；拿到真实
+        # 上市信息后立即移除，避免展示成额外交易所。
+        if data.get("listings"):
+            pending_listings = self.db.query(CompanyListing).filter_by(
+                company_id=company.id, exchange="待核实"
+            ).all()
+            for pending_listing in pending_listings:
+                self.db.delete(pending_listing)
             self.db.flush()
         self._apply_ai(company, data)
-        analyzed_market_type = "listed" if any(
-            _normalize_exchange(item.get("exchange")) != "未上市"
-            for item in data.get("listings") or []
-        ) else "unlisted"
-        return self._attach_watch(
-            user_id, company, personal_note, watch_limit, reused_existing=False,
-            market_type=analyzed_market_type,
-        )
+        self.db.commit()
+        watch = self.db.query(CompanyWatch).filter_by(
+            user_id=user_id, company_id=company.id
+        ).first()
+        result = self._format(watch)
+        result.update({"reused_existing": False, "ai_analysis_succeeded": True})
+        return result
 
     def _find_existing_company(self, name):
         """按共享公司全称或已知股票简称查找，不借助 AI 做身份解析。"""
@@ -233,7 +306,7 @@ class CompanyAnalysisService:
         if not watch:
             raise ValueError("未关注该公司")
         scope = "listed" if any(
-            row.listing_status == "listed" and _normalize_exchange(row.exchange) != "未上市"
+            _normalize_exchange(row.exchange) != "未上市"
             for row in watch.company.listings
         ) else "unlisted"
         selected = self._resolve_refresh_fields(mode, fields, scope)
@@ -346,8 +419,9 @@ class CompanyAnalysisService:
             if enabled("ai_target_reason") and "ai_target_reason" in item:
                 listing.ai_target_reason = str(item.get("ai_target_reason") or "").strip() or None
         if enabled("listing_info") and has_listed_identity:
-            self.db.query(CompanyListing).filter_by(
-                company_id=company.id, exchange="未上市"
+            self.db.query(CompanyListing).filter(
+                CompanyListing.company_id == company.id,
+                CompanyListing.exchange.in_(["未上市", "待核实"]),
             ).delete(synchronize_session=False)
 
     def _format(self, watch):
