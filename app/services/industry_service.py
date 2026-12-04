@@ -2,9 +2,9 @@ from typing import Optional
 from datetime import date
 
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, and_, or_
 
-from app.models.industry import Industry, IndustryValuation
+from app.models.industry import Industry, IndustryValuation, IndustryAIAnalysis
 from app.data_sources.industry_data import TECH_THEME_BY_CODE
 
 
@@ -25,6 +25,32 @@ class IndustryService:
             latest = self.db.query(func.max(IndustryValuation.analysis_date)).scalar()
         else:
             latest = date
+
+        # 批量查询各行业最新一次 AI TOP5 的公司名（已分析的行业才有）
+        ai_date_map = dict(
+            self.db.query(
+                IndustryAIAnalysis.industry_code,
+                func.max(IndustryAIAnalysis.analysis_date),
+            ).group_by(IndustryAIAnalysis.industry_code).all()
+        )
+        top5_names_map = {}
+        if ai_date_map:
+            conds = [
+                and_(
+                    IndustryAIAnalysis.industry_code == code,
+                    IndustryAIAnalysis.analysis_date == d,
+                )
+                for code, d in ai_date_map.items()
+            ]
+            if conds:
+                ai_rows = (
+                    self.db.query(IndustryAIAnalysis)
+                    .filter(or_(*conds))
+                    .order_by(IndustryAIAnalysis.rank_in_industry)
+                    .all()
+                )
+                for r in ai_rows:
+                    top5_names_map.setdefault(r.industry_code, []).append(r.company_name)
 
         result = []
         for ind in industries:
@@ -51,6 +77,7 @@ class IndustryService:
                 "potential_score": theme["potential_score"] if theme else None,
                 "potential_summary": theme["potential_summary"] if theme else None,
                 "top1": top1,
+                "top5_names": top5_names_map.get(ind.code, []),
             })
 
         result.sort(key=lambda item: (

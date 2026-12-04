@@ -1,5 +1,7 @@
 import json
+import logging
 import re
+import threading
 from datetime import date
 
 import httpx
@@ -7,6 +9,9 @@ import httpx
 from app.models.ipo import IPOBeneficiary, IPOCompany
 from app.services.company_ai_service import CompanyAIService
 from app.services.system_config_service import SystemConfigService
+
+
+logger = logging.getLogger(__name__)
 
 
 BENEFIT_TYPES = {"direct_holding", "upstream", "downstream", "peer", "sponsor"}
@@ -17,6 +22,35 @@ class IPOBeneficiaryAIService:
 
     def __init__(self, db):
         self.db = db
+
+    def analyze_async(self, ipo_id):
+        """联网分析并持久化 IPO TOP3 受益上市公司，后台异步执行，前端不阻塞。
+
+        校验通过后立即返回 pending；联网分析在后台线程执行并落库。
+        """
+        ipo = self.db.query(IPOCompany).filter_by(id=ipo_id).first()
+        if not ipo:
+            raise ValueError("IPO记录不存在")
+        config = SystemConfigService(self.db).get_ai_config(reveal_secret=True)
+        if not config.get("api_key") or config.get("model") != "deepseek-v4-flash":
+            raise ValueError("IPO AI分析需要已配置的 deepseek-v4-flash")
+
+        from sqlalchemy.orm import sessionmaker
+        bg_factory = sessionmaker(bind=self.db.get_bind())
+
+        def _worker():
+            db = None
+            try:
+                db = bg_factory()
+                IPOBeneficiaryAIService(db).analyze(ipo_id)
+            except Exception:
+                logger.exception("IPO 受益公司后台分析失败 ipo_id=%s", ipo_id)
+            finally:
+                if db is not None:
+                    db.close()
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return {"status": "pending", "ipo_id": ipo_id}
 
     def analyze(self, ipo_id):
         ipo = self.db.query(IPOCompany).filter_by(id=ipo_id).first()

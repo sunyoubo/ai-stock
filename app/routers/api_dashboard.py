@@ -11,4 +11,4 @@ router = APIRouter(tags=["dashboard"])
 @router.get("/dashboard/summary")
 def get_dashboard_summary(user: dict = Depends(require_auth), db: Session = Depends(get_db)):
     service = DashboardService(db)
-    return service.get_summary()
+    return service.get_summary(user_id=user.get("id"))

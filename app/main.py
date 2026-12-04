@@ -65,7 +65,7 @@ def create_app() -> FastAPI:
         return response
 
     # Register routers
-    from app.routers import auth, pages, api_dashboard, api_prediction, api_industry, api_ipo, api_high_risk, api_event, api_admin, api_scheduled_task, api_company_analysis, api_fund
+    from app.routers import auth, pages, api_dashboard, api_prediction, api_industry, api_ipo, api_high_risk, api_event, api_admin, api_scheduled_task, api_company_analysis, api_fund, api_task_plan, api_trading_rule
     app.include_router(auth.router)
     app.include_router(pages.router)
     app.include_router(api_dashboard.router, prefix="/api/v1")
@@ -78,12 +78,14 @@ def create_app() -> FastAPI:
     app.include_router(api_scheduled_task.router, prefix="/api/v1")
     app.include_router(api_company_analysis.router, prefix="/api/v1")
     app.include_router(api_fund.router, prefix="/api/v1")
+    app.include_router(api_task_plan.router, prefix="/api/v1")
+    app.include_router(api_trading_rule.router, prefix="/api/v1")
 
     @app.on_event("startup")
     async def startup():
         logger.info("Creating database tables...")
         Base.metadata.create_all(bind=engine)
-        from app.core.schema_migrations import migrate_user_registration, migrate_ipo_fields, migrate_high_risk_fields, migrate_company_analysis_fields, migrate_prediction_fields, migrate_industry_ai_analysis, migrate_fund_analysis, migrate_stock_market_caps
+        from app.core.schema_migrations import migrate_user_registration, migrate_ipo_fields, migrate_high_risk_fields, migrate_company_analysis_fields, migrate_prediction_fields, migrate_industry_ai_analysis, migrate_fund_analysis, migrate_stock_market_caps, migrate_event_fields, migrate_ipo_progress_fields, migrate_trading_rules
         migrate_user_registration(engine)
         migrate_ipo_fields(engine)
         migrate_high_risk_fields(engine)
@@ -92,6 +94,9 @@ def create_app() -> FastAPI:
         migrate_industry_ai_analysis(engine)
         migrate_fund_analysis(engine)
         migrate_stock_market_caps(engine)
+        migrate_event_fields(engine)
+        migrate_ipo_progress_fields(engine)
+        migrate_trading_rules(engine)
         logger.info("Database tables created.")
 
         # Initialize seed data

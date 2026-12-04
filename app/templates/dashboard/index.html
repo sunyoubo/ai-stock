@@ -1,176 +1,327 @@
 {% extends "base.html" %}
 
-{% block title %}仪表盘 - AI股市分析{% endblock %}
+{% block title %}今日一览 - AI股市分析{% endblock %}
 
 {% block content %}
 <div x-data="dashboardApp()" x-init="loadData()">
     <!-- Header -->
-    <div class="mb-6">
-        <h1 class="text-2xl font-bold text-gray-800">仪表盘</h1>
-        <p class="text-sm text-gray-500 mt-1">市场概览与分析摘要</p>
+    <div class="mb-6 flex items-end justify-between flex-wrap gap-3">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-800">今日一览</h1>
+            <p class="text-sm text-gray-500 mt-1"><span x-text="`数据截至 ${asOf}`"></span><template x-if="lastUpdated"><span class="text-xs text-gray-400 ml-2" x-text="`（上次刷新 ${lastUpdated}）`"></span></template></p>
+        </div>
+        <button @click="refresh()" :disabled="refreshing" class="text-sm text-blue-600 hover:text-blue-800 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1">
+            <svg x-show="!refreshing" xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            <svg x-show="refreshing" class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            <span x-text="refreshing ? '刷新中…' : '刷新'"></span>
+        </button>
     </div>
 
-    <!-- Stats Cards -->
-    <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-        <div class="bg-white rounded-lg shadow-sm border p-4">
-            <div class="text-sm text-gray-500">今日预测</div>
-            <div class="text-2xl font-bold text-gray-800 mt-1" x-text="stats.today_predictions != null ? stats.today_predictions : '-'"></div>
-        </div>
-        <div class="bg-white rounded-lg shadow-sm border p-4">
-            <div class="text-sm text-gray-500">预测准确率</div>
-            <div class="text-2xl font-bold text-green-600 mt-1" x-text="stats.prediction_accuracy != null ? stats.prediction_accuracy.toFixed(2) + '%' : '-'"></div>
-            <div class="text-xs text-gray-400 mt-1" x-text="stats.verified_predictions ? `基于 ${stats.verified_predictions} 条已复盘记录` : '暂无已复盘记录'"></div>
-        </div>
-        <div class="bg-white rounded-lg shadow-sm border p-4">
-            <div class="text-sm text-gray-500">IPO跟踪</div>
-            <div class="text-2xl font-bold text-blue-600 mt-1" x-text="stats.total_ipo || '-'"></div>
-        </div>
-        <div class="bg-white rounded-lg shadow-sm border p-4">
-            <div class="text-sm text-gray-500">风险预警</div>
-            <div class="text-2xl font-bold text-red-600 mt-1" x-text="stats.total_risk || '-'"></div>
-        </div>
-    </div>
+    <!-- 0. 今日汇总 -->
+    <div class="bg-white rounded-lg shadow-sm border p-6 mb-6">
+        <h2 class="text-lg font-semibold text-gray-800 mb-1">今日汇总</h2>
+        <p class="text-xs text-gray-400 mb-4">各板块核心信息一览，仅供参考，不构成投资建议。</p>
 
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <!-- Market Overview -->
-        <div class="bg-white rounded-lg shadow-sm border p-6">
-            <h3 class="text-lg font-semibold text-gray-800 mb-4">市场概况</h3>
-            <template x-if="market.date">
-                <div>
-                    <p class="text-sm text-gray-500 mb-3">日期: <span x-text="market.date"></span></p>
-                    <div class="flex items-center space-x-6">
-                        <div class="flex items-center">
-                            <span class="w-3 h-3 bg-red-500 rounded-full mr-2"></span>
-                            <span class="text-sm">上涨 <span class="font-bold text-red-600" x-text="market.up_count"></span></span>
-                        </div>
-                        <div class="flex items-center">
-                            <span class="w-3 h-3 bg-green-500 rounded-full mr-2"></span>
-                            <span class="text-sm">下跌 <span class="font-bold text-green-600" x-text="market.down_count"></span></span>
-                        </div>
-                        <div class="flex items-center">
-                            <span class="w-3 h-3 bg-gray-400 rounded-full mr-2"></span>
-                            <span class="text-sm">平盘 <span class="font-bold" x-text="market.flat_count"></span></span>
-                        </div>
-                    </div>
-                    <div id="market-pie-chart" class="h-48 mt-4"></div>
+        <!-- 最新事件（AI 每日分析的市场事件 Top3，来自事件分析→市场事件） -->
+        <template x-if="latest_events.length > 0">
+            <div class="mb-4">
+                <div class="flex items-center justify-between mb-2">
+                    <div class="text-xs font-semibold text-gray-500 uppercase tracking-wide">最新事件</div>
+                    <span class="text-xs text-gray-400">AI 每日分析 · 点击查看详情</span>
                 </div>
-            </template>
-            <template x-if="!market.date">
-                <p class="text-gray-400 text-sm">暂无市场数据，请先同步行情数据</p>
-            </template>
-        </div>
-
-        <!-- Prediction Summary -->
-        <div class="bg-white rounded-lg shadow-sm border p-6">
-            <div class="flex items-center justify-between mb-4">
-                <h3 class="text-lg font-semibold text-gray-800">预测摘要</h3>
-                <a href="/prediction" class="text-sm text-blue-600 hover:text-blue-800">查看全部 &rarr;</a>
-            </div>
-            <template x-if="prediction.date">
-                <div>
-                    <p class="text-sm text-gray-500 mb-3">
-                        预测日期: <span x-text="prediction.date"></span> |
-                        看涨 <span class="text-red-600 font-bold" x-text="prediction.up_count"></span> 只 |
-                        看跌 <span class="text-green-600 font-bold" x-text="prediction.down_count"></span> 只
-                    </p>
-                    <div class="space-y-2">
-                        <p class="text-xs font-semibold text-gray-500 uppercase">高置信度看涨</p>
-                        <template x-for="p in prediction.top_up" :key="p.stock_code">
-                            <a :href="'/prediction/' + p.stock_code" class="flex items-center justify-between py-2 px-3 rounded hover:bg-gray-50">
-                                <div>
-                                    <span class="text-sm font-medium" x-text="p.stock_name"></span>
-                                    <span class="text-xs text-gray-400 ml-1" x-text="p.stock_code"></span>
-                                </div>
-                                <div class="text-right">
-                                    <span class="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full" x-text="p.confidence === 'high' ? '高' : p.confidence === 'medium' ? '中' : '低'"></span>
-                                    <span class="text-xs text-red-600 ml-1" x-text="'+' + (p.predicted_change_min || 0).toFixed(1) + '% ~ +' + (p.predicted_change_max || 0).toFixed(1) + '%'"></span>
-                                </div>
-                            </a>
-                        </template>
-                    </div>
-                </div>
-            </template>
-            <template x-if="!prediction.date">
-                <p class="text-gray-400 text-sm">暂无预测数据，请先运行预测任务</p>
-            </template>
-        </div>
-
-        <!-- Industry Highlights -->
-        <div class="bg-white rounded-lg shadow-sm border p-6">
-            <div class="flex items-center justify-between mb-4">
-                <h3 class="text-lg font-semibold text-gray-800">行业亮点</h3>
-                <a href="/industry" class="text-sm text-blue-600 hover:text-blue-800">查看全部 &rarr;</a>
-            </div>
-            <template x-if="industries.length > 0">
-                <div class="space-y-3">
-                    <template x-for="ind in industries" :key="ind.industry_code">
-                        <a :href="'/industry/' + ind.industry_code" class="flex items-center justify-between py-2 px-3 rounded hover:bg-gray-50 block">
-                            <div>
-                                <span class="text-sm font-medium" x-text="ind.industry_name"></span>
-                                <span class="text-xs text-gray-400 ml-2">TOP1: <span x-text="ind.top1_stock"></span></span>
+                <div class="divide-y divide-gray-100 rounded-lg border">
+                    <template x-for="ev in latest_events" :key="'le-'+ev.id">
+                        <a :href="'/event/' + ev.id" class="flex items-center justify-between gap-3 py-2 px-3 hover:bg-gray-50">
+                            <div class="min-w-0">
+                                <div class="text-sm text-gray-800 font-medium truncate" x-text="ev.title"></div>
+                                <div class="text-xs text-gray-400 mt-0.5" x-text="shortDate(ev.event_date) + ' · ' + (ev.affected_industries.length ? ev.affected_industries.slice(0,2).join('、') + '等' : '市场影响')"></div>
                             </div>
-                            <span class="text-sm font-bold text-blue-600" x-text="ind.score.toFixed(1) + '分'"></span>
+                            <span class="shrink-0 text-xs font-semibold px-2 py-0.5 rounded-full"
+                                  :class="ev.market_direction === '正向' ? 'bg-red-50 text-red-600' : ev.market_direction === '负向' ? 'bg-green-50 text-green-600' : 'bg-gray-100 text-gray-500'"
+                                  x-text="ev.market_direction || '中性'"></span>
                         </a>
                     </template>
                 </div>
-            </template>
-            <template x-if="industries.length === 0">
-                <p class="text-gray-400 text-sm">暂无行业分析数据</p>
-            </template>
-        </div>
+            </div>
+        </template>
 
-        <!-- Risk Alerts & IPO -->
-        <div class="space-y-6">
-            <!-- Risk Alerts -->
-            <div class="bg-white rounded-lg shadow-sm border p-6">
-                <div class="flex items-center justify-between mb-4">
-                    <h3 class="text-lg font-semibold text-gray-800">风险预警</h3>
-                    <a href="/high-risk" class="text-sm text-blue-600 hover:text-blue-800">查看全部 &rarr;</a>
+        <!-- 短期预估指数 -->
+        <template x-if="index_ov.has_data">
+            <div class="mb-4">
+                <div class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">短期预估指数</div>
+                <div class="divide-y divide-gray-100">
+                    <div class="flex items-center justify-between py-2">
+                        <span class="text-sm text-gray-700 font-medium">
+                            <span class="font-bold" x-text="index_ov.index_name"></span>
+                        </span>
+                        <span class="text-sm" :class="directionClass(index_ov.today?.direction)" x-text="pctRange(index_ov.today?.predicted_change_min, index_ov.today?.predicted_change_max)"></span>
+                    </div>
                 </div>
-                <template x-if="risks.length > 0">
-                    <div class="space-y-2">
-                        <template x-for="r in risks" :key="r.id">
-                            <a :href="'/high-risk/' + r.id" class="flex items-center justify-between py-2 px-3 rounded hover:bg-gray-50 block">
-                                <div>
-                                    <span class="text-sm font-medium" x-text="r.company_name"></span>
-                                    <span class="text-xs text-gray-400 ml-1" x-text="r.stock_code"></span>
-                                </div>
-                                <span class="text-xs px-2 py-0.5 rounded-full"
-                                    :class="r.risk_level === 'high' ? 'bg-red-100 text-red-700' : r.risk_level === 'medium' ? 'bg-yellow-100 text-yellow-700' : 'bg-blue-100 text-blue-700'"
-                                    x-text="r.risk_type"></span>
-                            </a>
+            </div>
+        </template>
+
+        <!-- 关注的公司 -->
+        <template x-if="watched.length > 0">
+            <div class="mb-4">
+                <div class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">关注的公司</div>
+                <div class="divide-y divide-gray-100">
+                    <template x-for="w in watched" :key="'s-'+w.stock_code">
+                        <div class="flex items-center justify-between py-2">
+                            <span class="text-sm text-gray-700 font-medium" x-text="w.short_name || w.company_name"></span>
+                            <span class="text-sm" :class="predClass(w.today_prediction?.direction)" x-text="w.today_prediction ? pctRange(w.today_prediction.predicted_change_min, w.today_prediction.predicted_change_max) : '-'"></span>
+                        </div>
+                    </template>
+                </div>
+            </div>
+        </template>
+
+        <!-- IPO 监测 -->
+        <template x-if="pinned_ipos.length > 0 || unlisted.length > 0">
+            <div>
+                <div class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">IPO 监测</div>
+                <div class="divide-y divide-gray-100">
+                    <template x-for="ipo in pinned_ipos" :key="'sp-'+ipo.id">
+                        <div class="flex items-center justify-between gap-3 py-2">
+                            <span class="text-sm text-gray-700 font-medium shrink-0" x-text="ipo.short_name || ipo.company_name"></span>
+                            <span class="text-xs ml-2 text-right shrink-0">
+                                <span class="text-gray-500" x-text="ipo.stage_label || '未知状态'"></span>
+                                <span x-show="ipo.expected_listing_date" class="mx-1 text-gray-400" x-text="'预计上市 ' + shortDate(ipo.expected_listing_date)"></span>
+                                <span class="mx-1 text-gray-300">·</span>
+                                <span :class="progressOrNewsClass(ipo)" x-text="progressOrNewsText(ipo)"></span>
+                            </span>
+                        </div>
+                    </template>
+                    <template x-for="u in unlisted" :key="'su-'+u.id">
+                        <div class="flex items-center justify-between gap-3 py-2">
+                            <span class="text-sm text-gray-700 font-medium shrink-0" x-text="u.short_name || u.company_name"></span>
+                            <span class="text-xs ml-2 text-right shrink-0">
+                                <span class="text-gray-500" x-text="shortStatus(u.ipo_stage)"></span>
+                                <span x-show="u.expected_listing_date" class="mx-1 text-gray-400" x-text="'预计上市 ' + shortDate(u.expected_listing_date)"></span>
+                                <span class="mx-1 text-gray-300">·</span>
+                                <span :class="progressOrNewsClass(u)" x-text="progressOrNewsText(u)"></span>
+                            </span>
+                        </div>
+                    </template>
+                </div>
+            </div>
+        </template>
+    </div>
+
+    <!-- 0.5 基金持仓异动 -->
+    <div class="bg-white rounded-lg shadow-sm border p-6 mb-6" x-show="fund_flow.has_data" x-cloak>
+        <div class="flex items-center justify-between mb-1">
+            <h3 class="text-lg font-semibold text-gray-800">基金持仓异动</h3>
+            <a href="/funds/stocks" class="text-sm text-blue-600 hover:text-blue-800">持仓股分析 &rarr;</a>
+        </div>
+        <p class="text-xs text-gray-400 mb-4">
+            <span x-text="fund_flow.report_period_short"></span> 各公司被基金大量买入/卖出的情况，仅供参考，不构成投资建议。
+        </p>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <!-- 大量买入 -->
+            <div>
+                <div class="text-xs font-semibold text-red-600 uppercase tracking-wide mb-2">大量买入</div>
+                <template x-if="fund_flow.buy.length > 0">
+                    <div class="divide-y divide-gray-100 rounded-lg border">
+                        <template x-for="b in fund_flow.buy" :key="'fb-'+b.stock_code">
+                            <div class="flex items-center justify-between py-2 px-3" :class="b.is_watched ? 'bg-amber-50' : ''">
+                                <span class="text-sm text-gray-700 font-medium flex items-center gap-1">
+                                    <span x-text="b.stock_name"></span>
+                                    <span x-show="b.is_watched" class="text-xs text-amber-500">★你关注</span>
+                                </span>
+                                <span class="text-xs text-red-600" x-text="`${b.fund_count} 家基金买入`"></span>
+                            </div>
                         </template>
                     </div>
                 </template>
-                <template x-if="risks.length === 0">
-                    <p class="text-gray-400 text-sm">最近7天无新增高风险公司</p>
+                <template x-if="fund_flow.buy.length === 0">
+                    <p class="text-xs text-gray-400">本期无符合条件的大量买入</p>
                 </template>
             </div>
 
-            <!-- IPO Updates -->
-            <div class="bg-white rounded-lg shadow-sm border p-6">
-                <div class="flex items-center justify-between mb-4">
-                    <h3 class="text-lg font-semibold text-gray-800">IPO 动态</h3>
-                    <a href="/ipo" class="text-sm text-blue-600 hover:text-blue-800">查看全部 &rarr;</a>
-                </div>
-                <template x-if="ipos.length > 0">
-                    <div class="space-y-2">
-                        <template x-for="ipo in ipos" :key="ipo.id">
-                            <a :href="'/ipo/' + ipo.id" class="flex items-center justify-between py-2 px-3 rounded hover:bg-gray-50 block">
-                                <span class="text-sm font-medium" x-text="ipo.company_name"></span>
-                                <span class="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full" x-text="ipo.stage_label"></span>
-                            </a>
+            <!-- 大量卖出 -->
+            <div>
+                <div class="text-xs font-semibold text-green-600 uppercase tracking-wide mb-2">大量卖出</div>
+                <template x-if="fund_flow.sell.length > 0">
+                    <div class="divide-y divide-gray-100 rounded-lg border">
+                        <template x-for="s in fund_flow.sell" :key="'fs-'+s.stock_code">
+                            <div class="flex items-center justify-between py-2 px-3" :class="s.is_watched ? 'bg-amber-50' : ''">
+                                <span class="text-sm text-gray-700 font-medium flex items-center gap-1">
+                                    <span x-text="s.stock_name"></span>
+                                    <span x-show="s.is_watched" class="text-xs text-amber-500">★你关注</span>
+                                </span>
+                                <span class="text-xs text-green-600" x-text="`${s.fund_count} 家基金卖出`"></span>
+                            </div>
                         </template>
                     </div>
                 </template>
-                <template x-if="ipos.length === 0">
-                    <p class="text-gray-400 text-sm">暂无IPO动态</p>
+                <template x-if="fund_flow.sell.length === 0">
+                    <p class="text-xs text-gray-400">本期无符合条件的大量卖出</p>
                 </template>
             </div>
         </div>
     </div>
 
-    <!-- Disclaimer -->
+    <!-- 1. 短期预测指数 -->
+    <div class="bg-white rounded-lg shadow-sm border p-6 mb-6">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="text-lg font-semibold text-gray-800">短期预测指数</h3>
+            <a href="/prediction/indices" class="text-sm text-blue-600 hover:text-blue-800">查看全部 &rarr;</a>
+        </div>
+        <template x-if="index_ov.has_data">
+            <div>
+                <!-- 指数名称 + 昨日 -->
+                <div class="flex flex-wrap items-baseline gap-x-4 gap-y-2 mb-4">
+                    <span class="text-xl font-bold text-gray-900" x-text="index_ov.index_name"></span>
+                    <span class="text-sm text-gray-500">昨日指数 <span class="font-semibold text-gray-700" x-text="num(index_ov.yesterday?.opening_value)"></span></span>
+                    <span class="text-sm text-gray-500">昨日涨跌
+                        <span :class="yDayClass(index_ov.yesterday?.actual_change)" x-text="pct(index_ov.yesterday?.actual_change)"></span>
+                        <span x-show="index_ov.yesterday && index_ov.yesterday.actual_change==null" class="text-gray-400 font-normal">(待复盘)</span>
+                    </span>
+                    <span class="text-xs text-gray-400" x-text="index_ov.yesterday ? '（' + index_ov.yesterday.prediction_date + '）' : ''"></span>
+                </div>
+                <!-- 今日预估：涨跌 / 范围 / 波动 -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div class="rounded-lg border bg-gray-50 p-4">
+                        <div class="text-xs text-gray-500 mb-1">今日预估涨跌</div>
+                        <div class="text-xl font-bold" :class="directionClass(index_ov.today.direction)">
+                            <span x-text="directionText(index_ov.today)"></span>
+                        </div>
+                        <div class="text-xs text-gray-400 mt-1">置信度 <span x-text="confText(index_ov.today.confidence)"></span></div>
+                    </div>
+                    <div class="rounded-lg border bg-gray-50 p-4">
+                        <div class="text-xs text-gray-500 mb-1">今日预估范围</div>
+                        <div class="text-xl font-bold text-gray-800" x-text="range(index_ov.today.predicted_value_min, index_ov.today.predicted_value_max)"></div>
+                        <div class="text-xs text-gray-400 mt-1" x-text="`预测日 ${index_ov.today.prediction_date}`"></div>
+                    </div>
+                    <div class="rounded-lg border bg-gray-50 p-4">
+                        <div class="text-xs text-gray-500 mb-1">波动范围（未来一月）</div>
+                        <div class="text-xl font-bold text-gray-800" x-text="range(index_ov.today.one_month_value_min, index_ov.today.one_month_value_max)"></div>
+                        <div class="text-xs text-gray-400 mt-1" x-text="pctRange(index_ov.today.one_month_change_min, index_ov.today.one_month_change_max)"></div>
+                    </div>
+                </div>
+                <div x-show="index_ov.today.risk_note" class="mt-4 text-xs text-gray-500 leading-6"><span class="font-semibold text-amber-700">风险：</span><span x-effect="renderRich($el, index_ov.today.risk_note)"></span></div>
+            </div>
+        </template>
+        <template x-if="!index_ov.has_data">
+            <p class="text-gray-400 text-sm">暂无指数预测数据，请先在「短期走势预测 · 指数」页面配置并运行预测。</p>
+        </template>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+        <!-- 2. 关注上市公司 -->
+        <div class="bg-white rounded-lg shadow-sm border p-6">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-semibold text-gray-800">关注上市公司</h3>
+                <a href="/companies/listed" class="text-sm text-blue-600 hover:text-blue-800">查看全部 &rarr;</a>
+            </div>
+            <template x-if="watched.length > 0">
+                <div class="space-y-4">
+                    <template x-for="w in watched" :key="w.stock_code">
+                        <div class="rounded-lg border p-4">
+                            <div class="flex items-center justify-between mb-2">
+                                <div class="flex items-baseline gap-2">
+                                    <span class="font-semibold text-gray-800" x-text="w.company_name"></span>
+                                    <span class="text-xs text-gray-400" x-text="`${w.stock_code}${w.exchange ? ' · ' + w.exchange : ''}`"></span>
+                                </div>
+                                <span :class="riskBadgeClass(w.risk_level)" class="text-xs px-2 py-0.5 rounded-full" x-text="riskLabel(w.risk_level)"></span>
+                            </div>
+                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                                <div><div class="text-xs text-gray-500">昨日股价</div><div class="font-medium text-gray-800" x-text="num2(w.yesterday?.price)"></div>
+                                    <div :class="w.yesterday?.change_pct>0?'text-red-600':w.yesterday?.change_pct<0?'text-green-600':'text-gray-400'" x-text="pct(w.yesterday?.change_pct)"></div>
+                                </div>
+                                <div><div class="text-xs text-gray-500">今日预估涨跌</div>
+                                    <div class="font-medium" :class="predClass(w.today_prediction?.direction)" x-text="w.today_prediction ? pctRange(w.today_prediction.predicted_change_min, w.today_prediction.predicted_change_max) : '-'"></div>
+                                </div>
+                                <div><div class="text-xs text-gray-500">今日预估股价范围</div><div class="font-medium text-gray-800" x-text="w.today_prediction ? range(w.today_prediction.predicted_price_min, w.today_prediction.predicted_price_max) : '-'"></div></div>
+                                <div><div class="text-xs text-gray-500">波动范围（未来一月）</div><div class="font-medium text-gray-800" x-text="w.today_prediction ? pctRange(w.today_prediction.one_month_change_min, w.today_prediction.one_month_change_max) : '-'"></div></div>
+                            </div>
+                            <div x-show="w.latest_info" class="mt-3 text-xs text-gray-600 leading-6"><span class="font-semibold text-gray-500">最新：</span><span x-effect="renderRich($el, w.latest_info)"></span></div>
+                            <div x-show="w.risk_info" class="mt-2 text-xs text-amber-700 leading-6"><span class="font-semibold">风险：</span><span x-effect="renderRich($el, w.risk_info)"></span></div>
+                        </div>
+                    </template>
+                </div>
+            </template>
+            <template x-if="watched.length === 0">
+                <p class="text-gray-400 text-sm">暂无关注的上市公司，可前往「关注列表」添加。</p>
+            </template>
+        </div>
+
+        <div class="space-y-6">
+            <!-- 3. 置顶 IPO 监测 -->
+            <div class="bg-white rounded-lg shadow-sm border p-6">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-semibold text-gray-800">IPO 监测</h3>
+                    <a href="/ipo" class="text-sm text-blue-600 hover:text-blue-800">查看全部 &rarr;</a>
+                </div>
+                <template x-if="pinned_ipos.length > 0">
+                    <div class="space-y-3">
+                        <template x-for="ipo in pinned_ipos" :key="`pin-${ipo.id}`">
+                            <div class="rounded-lg border p-4">
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="text-xs text-amber-500 mr-1">★</span><span class="font-medium text-gray-800" x-text="ipo.company_name"></span>
+                                    <span class="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full" x-text="ipo.stage_label"></span>
+                                </div>
+                                <div x-show="ipo.latest_news" class="text-xs text-gray-600 leading-6 mt-1"><span class="font-semibold text-gray-500">最新：</span><span x-effect="renderRich($el, ipo.latest_news)"></span></div>
+                                <p class="text-xs text-gray-400 mt-1" x-text="ipo.latest_update_date ? `更新 ${ipo.latest_update_date}` : ''"></p>
+                            </div>
+                        </template>
+                    </div>
+                </template>
+                <template x-if="pinned_ipos.length === 0">
+                    <p class="text-gray-400 text-sm">暂无关注的 IPO 公司，可在「IPO 监测」页面置顶。</p>
+                </template>
+
+                <!-- 公司分析 · 未上市公司 -->
+                <template x-if="unlisted.length > 0">
+                    <div class="mt-5 pt-4 border-t">
+                        <div class="flex items-center justify-between mb-3">
+                            <h4 class="text-sm font-semibold text-gray-700">公司分析 · 未上市公司</h4>
+                            <a href="/companies/unlisted" class="text-xs text-blue-600 hover:text-blue-800">查看全部 &rarr;</a>
+                        </div>
+                        <div class="space-y-3">
+                            <template x-for="u in unlisted" :key="`un-${u.id}`">
+                                <div class="rounded-lg border p-4">
+                                    <div class="flex items-center justify-between mb-1">
+                                        <span class="font-medium text-gray-800" x-text="u.company_name"></span>
+                                        <span :class="riskBadgeClass(u.risk_level)" class="text-xs px-2 py-0.5 rounded-full" x-text="riskLabel(u.risk_level)"></span>
+                                    </div>
+                                    <div x-show="u.ipo_stage" class="text-xs text-gray-600 leading-6 mt-1"><span class="font-semibold text-gray-500">上市阶段：</span><span x-effect="renderRich($el, u.ipo_stage)"></span></div>
+                                    <div x-show="u.latest_info" class="text-xs text-gray-600 leading-6 mt-1"><span class="font-semibold text-gray-500">最新：</span><span x-effect="renderRich($el, u.latest_info)"></span></div>
+                                    <div x-show="u.risk_info" class="text-xs text-amber-700 leading-6 mt-1"><span class="font-semibold">风险：</span><span x-effect="renderRich($el, u.risk_info)"></span></div>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+                </template>
+            </div>
+
+            <!-- 4. 今日历史事件影响 -->
+            <div class="bg-white rounded-lg shadow-sm border p-6" x-show="today_events.length > 0" x-cloak>
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-semibold text-gray-800">今日历史事件影响</h3>
+                    <a href="/events" class="text-sm text-blue-600 hover:text-blue-800">查看全部 &rarr;</a>
+                </div>
+                <div class="space-y-3">
+                    <template x-for="ev in today_events" :key="ev.id">
+                        <div class="rounded-lg border-l-4 border-amber-400 bg-amber-50/50 p-4">
+                            <div class="flex items-center justify-between">
+                                <span class="font-medium text-gray-800" x-text="ev.title"></span>
+                                <span class="text-xs text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full" x-text="catLabel(ev.category)"></span>
+                            </div>
+                            <div class="mt-1 text-xs text-gray-600 leading-5"><span x-effect="renderRich($el, ev.description)"></span></div>
+                            <div x-show="ev.affected_industries && ev.affected_industries.length" class="mt-2 text-xs text-gray-500">
+                                <span class="font-semibold">影响行业：</span>
+                                <span x-effect="renderRich($el, String(ev.affected_industries || []).join('、'))"></span>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 风险提示 -->
     <div class="mt-6 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
         <p class="text-xs text-yellow-700">
             <strong>风险提示：</strong>本系统所有预测和分析仅供参考，不构成任何投资建议。股市有风险，投资需谨慎。AI模型存在局限性，预测结果不保证准确性。请投资者独立判断，审慎决策。
@@ -181,37 +332,126 @@
 <script>
 function dashboardApp() {
     return {
-        stats: {},
-        market: {},
-        prediction: {},
-        industries: [],
-        risks: [],
-        ipos: [],
+        asOf: '-', refreshing:false, lastUpdated:'', index_ov: { has_data:false, today:{} }, watched: [], pinned_ipos: [], unlisted: [], today_events: [], fund_flow: { has_data:false, buy:[], sell:[] }, latest_events: [],
+        async refresh() {
+            if (this.refreshing) return;
+            this.refreshing = true;
+            try { await this.loadData(); this.lastUpdated = new Date().toLocaleTimeString('zh-CN',{hour12:false}); }
+            catch(e){ console.error('刷新失败', e); }
+            finally { this.refreshing = false; }
+        },
         async loadData() {
             try {
                 const data = await apiGet('/api/v1/dashboard/summary');
                 if (data) {
-                    this.stats = data.stats || {};
-                    this.market = data.market_overview || {};
-                    this.prediction = data.prediction_summary || {};
-                    this.industries = data.industry_highlights || [];
-                    this.risks = data.risk_alerts || [];
-                    this.ipos = data.ipo_updates || [];
-
-                    if (this.market.date) {
-                        this.$nextTick(() => {
-                            renderPieChart('market-pie-chart', [
-                                { name: '上涨', value: this.market.up_count, itemStyle: { color: '#ef4444' } },
-                                { name: '下跌', value: this.market.down_count, itemStyle: { color: '#22c55e' } },
-                                { name: '平盘', value: this.market.flat_count, itemStyle: { color: '#9ca3af' } },
-                            ]);
-                        });
-                    }
+                    this.asOf = data.as_of || '-';
+                    this.index_ov = data.index_overview || { has_data:false, today:{} };
+                    this.watched = data.watched_companies || [];
+                    this.pinned_ipos = data.pinned_ipos || [];
+                    this.unlisted = data.unlisted_companies || [];
+                    this.today_events = data.today_events || [];
+                    this.fund_flow = data.fund_flow || { has_data:false, buy:[], sell:[] };
+                    this.latest_events = data.latest_events || [];
                 }
-            } catch (e) {
-                console.error('Failed to load dashboard data:', e);
+            } catch (e) { console.error('今日一览加载失败:', e); }
+        },
+        briefText(t) {
+            // 提取重点：去 markdown 链接/URL，压缩空白，截取首个有效句子片段
+            let s = String(t || '').replace(/\[[^\]]*\]\(https?:\/\/[^\s)]+\)/g, '').replace(/https?:\/\/[^\s，。；;、）)\]]+/g, '');
+            s = s.replace(/\s+/g, ' ').trim();
+            return s;
+        },
+        brief(t) {
+            const s = String(t || '').trim();
+            if (!s) return '-';
+            // 按句子切分，取前两段，限制整体长度
+            const parts = s.split(/(?<=[。；;])/).map(x=>x.trim()).filter(Boolean);
+            let out = parts[0] || s;
+            if (parts[1] && out.length < 40) out += ' ' + parts[1];
+            return out.length > 60 ? out.slice(0,60) + '…' : out;
+        },
+        shortStatus(ipo_stage) {
+            // 从未上市公司 IPO 阶段长文本中提取简洁状态：取首个括号/句号前的短语
+            const s = String(ipo_stage || '').trim();
+            if (!s) return '未披露';
+            const cut = s.split(/[（(。；;]/)[0].replace(/^[①②③④⑤]?\s*/, '').trim();
+            return cut.length > 10 ? cut.slice(0,10)+'…' : (cut || '未披露');
+        },
+        todayNewsText(dateStr) {
+            if (!dateStr) return '今日无消息';
+            const d = String(dateStr).slice(0,10);
+            // 以服务端 today（as_of）为基准判断“今日”，避免浏览器时区偏差
+            const today = String(this.asOf || '').slice(0,10);
+            return d === today ? '今日有消息' : '今日无消息';
+        },
+        todayNewsClass(dateStr) {
+            return this.todayNewsText(dateStr) === '今日有消息' ? 'text-blue-600 font-medium' : 'text-gray-400';
+        },
+        shortDate(dateStr) {
+            // YYYY-MM-DD -> M月D日
+            const s = String(dateStr || '').slice(0,10);
+            if (!s) return '';
+            const p = s.split('-');
+            if (p.length !== 3) return s;
+            return `${Number(p[1])}月${Number(p[2])}日`;
+        },
+        progressOrNewsText(item) {
+            // 有 AI 每日进展判断则优先展示进展；否则回退到日期触发的今日消息
+            if (!item) return '';
+            if (item.latest_progress === 'progress') return '今天有进展';
+            if (item.latest_progress === 'no_progress') return '今天无进展';
+            const date = item.latest_update_date || item.latest_info_updated_at || item.latest_news_updated_at;
+            return this.todayNewsText(date);
+        },
+        progressOrNewsClass(item) {
+            if (!item) return 'text-gray-400';
+            if (item.latest_progress === 'progress') return 'text-emerald-600 font-medium';
+            if (item.latest_progress === 'no_progress') return 'text-gray-400';
+            const date = item.latest_update_date || item.latest_info_updated_at || item.latest_news_updated_at;
+            return this.todayNewsClass(date);
+        },
+        num(v) { return v==null?'-':Number(v).toFixed(2); },
+        num2(v) { return v==null?'-':Number(v).toFixed(3); },
+        pct(v) { return v==null?'-':`${v>0?'+':''}${Number(v).toFixed(2)}%`; },
+        pctRange(a,b) { return a==null||b==null?'-':`${a>0?'+':''}${Number(a).toFixed(2)}% ~ ${b>0?'+':''}${Number(b).toFixed(2)}%`; },
+        range(a,b) { return a==null||b==null?'-':`${Number(a).toFixed(2)} ~ ${Number(b).toFixed(2)}`; },
+        directionText(t) {
+            const d=t?.direction;
+            const label=d==='up'?'上涨':d==='down'?'下跌':'平盘/中性';
+            if(t?.predicted_change_min==null) return label;
+            return `${label} ${this._fmtPct(t.predicted_change_min)} ~ ${this._fmtPct(t.predicted_change_max)}`;
+        },
+        _fmtPct(v) { return v==null?'-':`${v>0?'+':''}${Number(v).toFixed(2)}%`; },
+        directionClass(d) { return d==='up'?'text-red-600':d==='down'?'text-green-600':'text-gray-600'; },
+        yDayClass(v) { return v==null?'text-gray-400':v>0?'text-red-600':v<0?'text-green-600':'text-gray-600'; },
+        predClass(d) { return d==='up'?'text-red-600':d==='down'?'text-green-600':'text-gray-600'; },
+        confText(c) { return c==='high'?'高':c==='medium'?'中':c==='low'?'低':(c||'-'); },
+        riskLabel(l) { return {'high':'高风险','medium':'中风险','low':'低风险'}[l]||'待评估'; },
+        riskBadgeClass(l) { return l==='high'?'bg-red-100 text-red-700':l==='medium'?'bg-yellow-100 text-yellow-700':'bg-blue-100 text-blue-700'; },
+        catLabel(c) {
+            return {'macro_economy':'宏观经济','international':'国际','domestic_policy':'国内政策','market':'市场','index_adjustment':'指数调整'}[c]||c||'-';
+        },
+        renderRich(el, value) {
+            const raw = String(value || '').trim();
+            el.replaceChildren();
+            if (!raw) { el.textContent = '-'; return; }
+            const token = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s，。；;、）)\]】]+)/g;
+            let last = 0, match;
+            while ((match = token.exec(raw)) !== null) {
+                if (match.index > last) el.appendChild(document.createTextNode(raw.slice(last, match.index)));
+                const link = document.createElement('a');
+                link.href = match[2] || match[3];
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                link.className = 'mx-1 text-blue-600 hover:underline break-all';
+                link.textContent = match[1] ? match[1] : '查看详情';
+                el.appendChild(link);
+                last = token.lastIndex;
             }
-        }
+            if (last < raw.length) el.appendChild(document.createTextNode(raw.slice(last)));
+            el.classList.add('whitespace-pre-line','leading-6');
+        },
+        renderTooltip(el, value) { this.renderRich(el, value); }
     };
 }
 </script>

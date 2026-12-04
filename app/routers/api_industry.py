@@ -50,10 +50,13 @@ def get_industry_ai_analysis(code: str, user: dict = Depends(require_auth), db: 
 def run_industry_ai_analysis(code: str, user: dict = Depends(require_auth), db: Session = Depends(get_db)):
     _require_admin(user)
     try:
-        return IndustryAIService(db).analyze(code)
+        # 异步：立即返回“分析中”，联网分析在后台线程执行，前台不阻塞。
+        return IndustryAIService(db).run_async(code)
     except ValueError as exc:
         message = str(exc)
         status = 404 if message == "行业不存在" else 422
+        if "正在后台分析" in message:
+            status = 409
         raise HTTPException(status_code=status, detail=message) from exc
 
 
@@ -72,6 +75,7 @@ def reanalyze_industry_company(code: str, analysis_id: int, user: dict = Depends
                                db: Session = Depends(get_db)):
     _require_admin(user)
     try:
-        return IndustryAIService(db).analyze_company(code, analysis_id)
+        # 异步：立即返回“分析中”，联网分析在后台线程执行，前台不阻塞。
+        return IndustryAIService(db).reanalyze_async(code, analysis_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

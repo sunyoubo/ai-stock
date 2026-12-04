@@ -1,5 +1,7 @@
 import json
+import logging
 import re
+import threading
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
@@ -12,9 +14,54 @@ from app.services.system_config_service import SystemConfigService
 from app.core.timezone import format_shanghai
 
 
+logger = logging.getLogger(__name__)
+
+
+
+# 行业内存中的“正在分析”标记，防止同一行业重复发起并行联网分析。
+_ANALYSIS_RUNNING = set()
+
+
 class IndustryAIService:
     def __init__(self, db):
         self.db = db
+
+    def run_async(self, industry_code):
+        """在后台线程执行联网分析，前台立即返回，不阻塞。
+
+        同一行业同时只允许一个分析任务；重复触发会返回 409 语义的错误。
+        后台使用绑定同一引擎的独立会话，避免复用已返回请求的会话。
+        """
+        if industry_code in _ANALYSIS_RUNNING:
+            raise ValueError("该行业正在后台分析中，请稍候再试")
+        # 提前校验行业存在性与 AI 配置，避免后台线程静默失败。
+        industry = self.db.query(Industry).filter(Industry.code == industry_code).first()
+        if not industry:
+            raise ValueError("行业不存在")
+        config = SystemConfigService(self.db).get_ai_config(reveal_secret=True)
+        if not config.get("api_key"):
+            raise ValueError("管理员尚未配置 AI 助手密钥")
+        if config.get("model") != "deepseek-v4-flash":
+            raise ValueError("行业 AI 助手必须使用支持原生联网搜索的 deepseek-v4-flash")
+
+        from sqlalchemy.orm import sessionmaker
+        bg_factory = sessionmaker(bind=self.db.get_bind())
+        _ANALYSIS_RUNNING.add(industry_code)
+
+        def _worker():
+            db = None
+            try:
+                db = bg_factory()
+                IndustryAIService(db).analyze(industry_code)
+            except Exception:
+                logger.exception("行业 TOP5 后台联网分析失败 industry_code=%s", industry_code)
+            finally:
+                _ANALYSIS_RUNNING.discard(industry_code)
+                if db is not None:
+                    db.close()
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return {"status": "pending", "industry_code": industry_code}
 
     def analyze(self, industry_code):
         industry = self.db.query(Industry).filter(Industry.code == industry_code).first()
@@ -140,6 +187,44 @@ beneficiary_top3（数组，恰好3家中国境内A股上市公司，每项包�
             self.db.rollback()
             raise
         return self.get_latest(industry_code)
+
+    def reanalyze_async(self, industry_code, analysis_id):
+        """保持榜单位置不变，联网重新分析指定公司，后台异步执行，前端不阻塞。
+
+        校验通过后立即返回 pending；联网分析在后台线程执行并落库。
+        """
+        # 提前校验行业与记录存在性，避免后台线程静默失败。
+        industry = self._industry(industry_code)
+        row = self.db.query(IndustryAIAnalysis).filter(
+            IndustryAIAnalysis.id == analysis_id,
+            IndustryAIAnalysis.industry_code == industry_code,
+            IndustryAIAnalysis.analysis_date == self._latest_date(industry_code),
+        ).first()
+        if not row:
+            raise ValueError("TOP5 公司记录不存在")
+        config = SystemConfigService(self.db).get_ai_config(reveal_secret=True)
+        if not config.get("api_key") or config.get("model") != "deepseek-v4-flash":
+            raise ValueError("管理员尚未正确配置 deepseek-v4-flash AI 助手")
+
+        from sqlalchemy.orm import sessionmaker
+        bg_factory = sessionmaker(bind=self.db.get_bind())
+
+        def _worker():
+            db = None
+            try:
+                db = bg_factory()
+                IndustryAIService(db).analyze_company(industry_code, analysis_id)
+            except Exception:
+                logger.exception(
+                    "行业 TOP5 单公司后台重新分析失败 industry_code=%s analysis_id=%s",
+                    industry_code, analysis_id,
+                )
+            finally:
+                if db is not None:
+                    db.close()
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return {"status": "pending", "industry_code": industry_code, "analysis_id": analysis_id}
 
     def analyze_company(self, industry_code, analysis_id):
         """保持榜单位置不变，仅联网重新分析指定公司。"""

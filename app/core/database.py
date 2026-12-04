@@ -11,7 +11,7 @@ if settings.is_sqlite:
     # SQLite needs check_same_thread=False for FastAPI
     engine_kwargs = {
         "connect_args": {"check_same_thread": False},
-        "echo": settings.APP_DEBUG,
+        "echo": settings.SQL_ECHO,
     }
 
     engine = create_engine(settings.DATABASE_URL, **engine_kwargs)
@@ -29,7 +29,7 @@ else:
         pool_size=20,
         max_overflow=10,
         pool_recycle=3600,
-        echo=settings.APP_DEBUG,
+        echo=settings.SQL_ECHO,
     )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

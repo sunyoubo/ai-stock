@@ -1,18 +1,20 @@
 {% extends "base.html" %}
 {% block title %}行业价值分析 - AI股市分析{% endblock %}
 {% block content %}
-<div x-data="industryListApp()" x-init="loadData()">
+<div x-data="industryListApp('{{ industry_category }}')" x-init="loadData()">
     <div class="mb-6">
-        <h1 class="text-2xl font-bold text-gray-800">行业价值分析</h1>
-        <p class="text-sm text-gray-500 mt-1">重点跟踪科技与 AI 细分赛道，同时保留申万一级行业分析</p>
+        <h1 class="text-2xl font-bold text-gray-800">行业价值分析 · {% if industry_category == 'shenwan' %}申万行业{% else %}科技/AI赛道{% endif %}</h1>
+        {% if industry_category == 'shenwan' %}
+        <p class="text-sm text-gray-500 mt-1">申万一级行业价值分析</p>
+        {% else %}
+        <p class="text-sm text-gray-500 mt-1">重点跟踪科技与 AI 细分赛道价值分析</p>
+        {% endif %}
         <p class="text-sm text-gray-400" x-show="analysisDate">分析日期: <span x-text="analysisDate"></span></p>
     </div>
 
     <div class="flex gap-2 mb-5">
-        <button @click="category = 'theme'" class="px-4 py-2 rounded-lg text-sm"
-            :class="category === 'theme' ? 'bg-blue-600 text-white' : 'bg-white border text-gray-600'">科技/AI赛道</button>
-        <button @click="category = 'shenwan'" class="px-4 py-2 rounded-lg text-sm"
-            :class="category === 'shenwan' ? 'bg-blue-600 text-white' : 'bg-white border text-gray-600'">申万行业</button>
+        <a href="/industry/themes" class="px-4 py-2 rounded-lg text-sm {% if industry_category == 'theme' %}bg-blue-600 text-white{% else %}bg-white border text-gray-600{% endif %}">科技/AI赛道</a>
+        <a href="/industry/shenwan" class="px-4 py-2 rounded-lg text-sm {% if industry_category == 'shenwan' %}bg-blue-600 text-white{% else %}bg-white border text-gray-600{% endif %}">申万行业</a>
     </div>
 
     <div x-show="category === 'theme'" class="mb-4 rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
@@ -42,7 +44,13 @@
                 <template x-if="!ind.top1">
                     <div class="text-sm text-gray-400 py-2">暂无分析数据</div>
                 </template>
-                <div class="mt-4 flex gap-2">
+                <template x-if="ind.top5_names && ind.top5_names.length">
+                    <div class="mt-3 rounded-lg bg-gray-50 px-3 py-2">
+                        <span class="text-xs text-gray-500">TOP5：</span>
+                        <span class="text-sm text-gray-700" x-text="ind.top5_names.join('、')"></span>
+                    </div>
+                </template>
+                <div class="mt-3 flex gap-2">
                     <button @click="openAI(ind)" class="rounded-lg bg-purple-600 px-3 py-2 text-sm text-white hover:bg-purple-700">查看 TOP5</button>
                 </div>
             </div>
@@ -56,11 +64,11 @@
                 <button @click="aiOpen=false" class="text-2xl text-gray-400">×</button>
             </div>
             <div class="p-5 overflow-auto max-h-[76vh]">
-                <div class="mb-4 flex items-center justify-between gap-4"><p class="text-sm text-amber-700">默认展示上一次分析结果。AI 分析仅供研究参考，不构成投资建议。</p>{% if 'admin' in user.roles %}<button @click="runAI()" :disabled="aiLoading" class="shrink-0 rounded-lg bg-purple-600 px-4 py-2 text-sm text-white disabled:opacity-50" x-text="aiLoading ? '联网分析中…' : (aiItems.length ? '重新分析 TOP5' : '首次分析 TOP5')"></button>{% endif %}</div>
+                <div class="mb-4 flex items-center justify-between gap-4"><p class="text-sm text-amber-700">默认展示上一次分析结果。AI 分析仅供研究参考，不构成投资建议。</p>{% if 'admin' in user.roles %}<button @click="runAI()" :disabled="aiRunning" class="shrink-0 rounded-lg bg-purple-600 px-4 py-2 text-sm text-white disabled:opacity-50" x-text="aiRunning ? '后台分析中，请稍候…' : (aiItems.length ? '重新分析 TOP5' : '首次分析 TOP5')"></button>{% endif %}</div>
                 {% if 'admin' in user.roles %}<div x-show="aiItems.length" class="mb-4 flex flex-wrap items-center gap-2 rounded-lg border bg-gray-50 p-3"><span class="text-sm text-gray-600">管理员调整：</span><select x-model.number="manageIndex" class="rounded border px-3 py-2 text-sm"><template x-for="(item,index) in aiItems" :key="item.id"><option :value="index" x-text="`${item.rank}. ${item.company_name}（${item.stock_code}）`"></option></template></select><button @click="move(manageIndex,-1)" :disabled="manageIndex===0||aiLoading" class="rounded border px-3 py-2 text-sm disabled:opacity-40">上移</button><button @click="move(manageIndex,1)" :disabled="manageIndex>=aiItems.length-1||aiLoading" class="rounded border px-3 py-2 text-sm disabled:opacity-40">下移</button><button @click="openEdit(aiItems[manageIndex])" class="rounded border border-blue-300 px-3 py-2 text-sm text-blue-700">手动编辑公司</button><button @click="reanalyze(aiItems[manageIndex])" :disabled="aiLoading" class="rounded border border-purple-300 px-3 py-2 text-sm text-purple-700 disabled:opacity-40">AI 重新分析该公司</button></div>{% endif %}
-                <div x-show="aiLoading" class="py-12 text-center text-gray-500">DeepSeek 正在联网检索并交叉核验，可能需要 1–3 分钟，请勿关闭页面。</div>
-                <div x-show="!aiLoading && !aiItems.length" class="py-12 text-center text-gray-400">暂无 AI TOP5 分析结果，需由管理员首次生成。</div>
-                <table x-show="!aiLoading && aiItems.length" class="min-w-[2500px] w-full border-collapse text-sm">
+                <div x-show="aiRunning" class="py-12 text-center text-gray-500">DeepSeek 正在后台联网检索并交叉核验，可能需要 1–3 分钟，请稍候。</div>
+                <div x-show="!aiRunning && !aiItems.length" class="py-12 text-center text-gray-400">暂无 AI TOP5 分析结果，需由管理员首次生成。</div>
+                <table x-show="aiItems.length" class="min-w-[2500px] w-full border-collapse text-sm">
                     <thead><tr class="bg-gray-50 text-left text-gray-600"><th class="p-3 whitespace-nowrap">排名</th><th class="p-3 whitespace-nowrap">公司名称</th><th class="p-3 whitespace-nowrap">股票代码</th><th class="p-3 whitespace-nowrap">交易所</th><th class="p-3 whitespace-nowrap">入选理由</th><th class="p-3 whitespace-nowrap">核心盈利模式</th><th class="p-3 whitespace-nowrap">行业地位</th><th class="p-3 whitespace-nowrap">核心壁垒</th><th class="p-3 whitespace-nowrap">当前股价</th><th class="p-3 whitespace-nowrap">当前市值（亿元）</th><th class="p-3 whitespace-nowrap">股价日期</th><th class="p-3 whitespace-nowrap">未来1年股价预估范围</th><th class="p-3 whitespace-nowrap">风险与不确定性</th><th class="p-3 whitespace-nowrap">受益TOP3上市公司（国内）</th><th class="p-3 whitespace-nowrap">信息来源</th></tr></thead>
                     <tbody><template x-for="item in aiItems" :key="item.id"><tr class="border-t align-top"><td class="p-3 font-bold" x-text="item.rank"></td><td class="p-3 font-medium" x-text="item.company_name"></td><td class="p-3" x-text="item.stock_code || '-'"></td><td class="p-3" x-text="item.exchange || '-'"></td><td class="p-3 max-w-xs whitespace-normal" x-text="item.selection_reason"></td><td class="p-3 max-w-xs whitespace-normal" x-text="item.profit_model || '-'"></td><td class="p-3 max-w-xs whitespace-normal" x-text="item.industry_position || '-'"></td><td class="p-3 max-w-xs whitespace-normal" x-text="item.core_moat || '-'"></td><td class="p-3" x-text="num(item.current_price)"></td><td class="p-3" x-text="num(item.current_market_cap)"></td><td class="p-3" x-text="item.price_date || '-'"></td><td class="p-3" x-text="range(item.estimated_price_min_1y,item.estimated_price_max_1y)"></td><td class="p-3 max-w-xs whitespace-normal text-red-700" x-text="item.risk_note || '-'"></td><td class="p-3 min-w-[420px]"><div class="space-y-2"><template x-for="(benefit,idx) in item.beneficiary_top3||[]" :key="benefit.stock_code"><div class="rounded border bg-gray-50 p-2"><div><span class="font-semibold text-blue-700" x-text="`TOP${idx+1} ${benefit.company_name}`"></span><span class="ml-1 text-xs text-gray-400" x-text="benefit.stock_code"></span></div><p class="mt-1 whitespace-normal text-gray-600" x-text="benefit.reason"></p><a x-show="benefit.source_url" :href="benefit.source_url" target="_blank" rel="noopener noreferrer" class="mt-1 inline-block text-xs text-blue-600 hover:underline">查看依据</a></div></template><span x-show="!(item.beneficiary_top3||[]).length" class="text-gray-400">待下次AI分析补充</span></div></td><td class="p-3"><template x-for="(url,idx) in item.sources" :key="url"><a :href="url" target="_blank" rel="noopener noreferrer" class="block text-blue-600 hover:underline" x-text="'来源 ' + (idx+1)"></a></template></td></tr></template></tbody>
                 </table>
@@ -71,12 +79,12 @@
     {% if 'admin' in user.roles %}<div x-show="editOpen" x-cloak class="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" @click.self="editOpen=false"><div class="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl"><h3 class="text-lg font-semibold">手动调整 TOP5 公司</h3><div class="mt-4 grid grid-cols-3 gap-3"><input x-model="editItem.company_name" class="rounded border px-3 py-2" placeholder="公司名称"><input x-model="editItem.stock_code" class="rounded border px-3 py-2" placeholder="股票代码"><input x-model="editItem.exchange" class="rounded border px-3 py-2" placeholder="交易所"><textarea x-model="editItem.selection_reason" class="col-span-3 rounded border px-3 py-2" rows="2" placeholder="入选理由"></textarea><textarea x-model="editItem.profit_model" class="col-span-3 rounded border px-3 py-2" rows="2" placeholder="核心盈利模式"></textarea><textarea x-model="editItem.industry_position" class="col-span-3 rounded border px-3 py-2" rows="2" placeholder="行业地位"></textarea><textarea x-model="editItem.core_moat" class="col-span-3 rounded border px-3 py-2" rows="2" placeholder="核心壁垒"></textarea><input type="number" step="any" x-model="editItem.current_price" class="rounded border px-3 py-2" placeholder="当前股价"><input type="number" step="any" x-model="editItem.current_market_cap" class="rounded border px-3 py-2" placeholder="当前市值（亿元）"><input type="date" x-model="editItem.price_date" class="rounded border px-3 py-2"><input type="number" step="any" x-model="editItem.estimated_price_min_1y" class="rounded border px-3 py-2" placeholder="未来1年价格下限"><input type="number" step="any" x-model="editItem.estimated_price_max_1y" class="rounded border px-3 py-2" placeholder="未来1年价格上限"><textarea x-model="editItem.risk_note" class="col-span-3 rounded border px-3 py-2" rows="2" placeholder="风险与不确定性"></textarea><textarea x-model="editSources" class="col-span-3 rounded border px-3 py-2" rows="2" placeholder="来源 URL，每行一个"></textarea></div><div class="mt-5 flex justify-end gap-3"><button @click="editOpen=false" class="rounded border px-4 py-2">取消</button><button @click="saveEdit()" class="rounded bg-blue-600 px-4 py-2 text-white">保存调整</button></div></div></div>{% endif %}
 </div>
 <script>
-function industryListApp() {
+function industryListApp(startCategory) {
     return {
         industries: [],
-        category: 'theme',
+        category: startCategory || 'theme',
         analysisDate: null,
-        aiOpen: false, aiLoading: false, selectedIndustry: null, aiItems: [], aiDate: null, manageIndex: 0, editOpen: false, editItem: {}, editSources: '',
+        aiOpen: false, aiLoading: false, aiRunning: false, selectedIndustry: null, aiItems: [], aiDate: null, manageIndex: 0, editOpen: false, editItem: {}, editSources: '',
         get filteredIndustries() { return this.industries.filter(item => item.category === this.category); },
         async loadData() {
             try {
@@ -87,13 +95,14 @@ function industryListApp() {
                 }
             } catch (e) { console.error(e); }
         },
-        async openAI(ind) { this.selectedIndustry=ind; this.aiOpen=true; this.aiItems=[]; this.aiDate=null; this.manageIndex=0; try { const d=await apiGet(`/api/v1/industries/${encodeURIComponent(ind.code)}/ai-analysis`); this.aiItems=d?.items||[]; this.aiDate=d?.analysis_date; } catch(e) { showToast(e.message,'error'); } },
-        async runAI() { this.aiLoading=true; try { const d=await apiPost(`/api/v1/industries/${encodeURIComponent(this.selectedIndustry.code)}/ai-analysis`,{}); this.aiItems=d?.items||[]; this.aiDate=d?.analysis_date; showToast('行业 TOP5 联网分析已更新','success'); } catch(e) { showToast(e.message,'error'); } finally { this.aiLoading=false; } },
+        async openAI(ind) { this.selectedIndustry=ind; this.aiOpen=true; this.aiItems=[]; this.aiDate=null; this.manageIndex=0; this.aiRunning=false; try { const d=await apiGet(`/api/v1/industries/${encodeURIComponent(ind.code)}/ai-analysis`); this.aiItems=d?.items||[]; this.aiDate=d?.analysis_date; } catch(e) { showToast(e.message,'error'); } },
+        async runAI() { if(this.aiRunning)return; try { const d=await apiPost(`/api/v1/industries/${encodeURIComponent(this.selectedIndustry.code)}/ai-analysis`,{}); if(d?.status==='pending'){ this.aiRunning=true; this.aiDate=null; showToast('已开始后台分析，完成后自动刷新，请稍候','success'); this._pollAI(); } else if(d?.items){ this.aiItems=d.items||[]; this.aiDate=d?.analysis_date; this.loadData(); showToast('行业 TOP5 联网分析已更新','success'); } } catch(e) { showToast(e.message,'error'); } },
+        async _pollAI(){ try { for(let i=0;i<120;i++){ await new Promise(r=>setTimeout(r,3000)); if(!this.aiRunning)return; const d=await apiGet(`/api/v1/industries/${encodeURIComponent(this.selectedIndustry.code)}/ai-analysis`); if(d && d.items && d.items.length){ this.aiItems=d.items; this.aiDate=d.analysis_date; this.aiRunning=false; this.loadData(); showToast('行业 TOP5 分析完成','success'); return; } } this.aiRunning=false; this.loadData(); showToast('后台联网分析耗时较长，若已完成请刷新页面查看','info'); } catch(e){ this.aiRunning=false; this.loadData(); } },
         async persistItems(message) { this.aiLoading=true; try { const d=await apiPut(`/api/v1/industries/${encodeURIComponent(this.selectedIndustry.code)}/ai-analysis`,{items:this.aiItems}); this.aiItems=d?.items||[]; this.aiDate=d?.analysis_date; showToast(message,'success'); return true; } catch(e) { showToast(e.message,'error'); return false; } finally { this.aiLoading=false; } },
         async move(index,delta) { index=Number(index); const target=index+delta; if(target<0||target>=this.aiItems.length)return; const previous=this.aiItems.map(x=>({...x,sources:[...(x.sources||[])]})); [this.aiItems[index],this.aiItems[target]]=[this.aiItems[target],this.aiItems[index]]; this.aiItems=this.aiItems.map((x,i)=>({...x,rank:i+1})); this.manageIndex=target; if(!await this.persistItems('TOP5 排名已调整'))this.aiItems=previous; },
         openEdit(item) { this.editItem={...item,sources:[...(item.sources||[])]}; this.editSources=(item.sources||[]).join('\n'); this.editOpen=true; },
         async saveEdit() { const index=this.aiItems.findIndex(x=>x.id===this.editItem.id); if(index<0)return; this.editItem.sources=this.editSources.split('\n').map(x=>x.trim()).filter(Boolean); this.aiItems[index]={...this.editItem}; if(await this.persistItems('公司信息已手动调整'))this.editOpen=false; },
-        async reanalyze(item) { this.aiLoading=true; try { const d=await apiPost(`/api/v1/industries/${encodeURIComponent(this.selectedIndustry.code)}/ai-analysis/${item.id}/reanalyze`,{}); this.aiItems=d?.items||[]; this.aiDate=d?.analysis_date; showToast(`${item.company_name} 已重新联网分析`,'success'); } catch(e) { showToast(e.message,'error'); } finally { this.aiLoading=false; } },
+        async reanalyze(item) { this.aiLoading=true; try { const d=await apiPost(`/api/v1/industries/${encodeURIComponent(this.selectedIndustry.code)}/ai-analysis/${item.id}/reanalyze`,{}); if(d?.status==='pending'){ showToast(`${item.company_name} 重新分析已在后台启动，完成后自动刷新`,'success'); this.aiRunning=true; await this.loadData(); this._pollAI(); } else { this.aiItems=d?.items||[]; this.aiDate=d?.analysis_date; this.loadData(); showToast(`${item.company_name} 已重新联网分析`,'success'); } } catch(e) { showToast(e.message,'error'); } finally { this.aiLoading=false; } },
         num(v) { return v == null ? '-' : Number(v).toFixed(2); },
         range(a,b) { return a == null || b == null ? '-' : `${Number(a).toFixed(2)} ~ ${Number(b).toFixed(2)}`; }
     };

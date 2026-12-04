@@ -7,7 +7,7 @@
         <p class="text-sm text-gray-500 mt-1">管理系统用户账号和权限</p>
     </div>
 
-    <div class="bg-white rounded-lg shadow-sm border overflow-hidden">
+    <div class="bg-white rounded-lg shadow-sm border overflow-x-auto">
         <table class="w-full">
             <thead class="bg-gray-50 border-b">
                 <tr>
@@ -15,6 +15,7 @@
                     <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">角色</th>
                     <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">状态</th>
                     <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">最后登录</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">备注</th>
                     <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">操作</th>
                 </tr>
             </thead>
@@ -40,6 +41,24 @@
                                 x-text="u.status === 'active' ? '正常' : '已禁用'"></span>
                         </td>
                         <td class="px-4 py-3 text-center text-xs text-gray-500" x-text="u.last_login_at || '-'"></td>
+                        <td class="px-4 py-3">
+                            <template x-if="editingId === u.id">
+                                <div class="flex items-center gap-1">
+                                    <input x-model="noteDraft" class="text-xs border rounded px-2 py-1 w-48" placeholder="输入备注" @keydown.enter="saveNote(u.id)" />
+                                    <button @click="saveNote(u.id)" class="text-xs px-2 py-1 rounded text-green-600 hover:bg-green-50" title="保存">✓</button>
+                                    <button @click="cancelEdit()" class="text-xs px-2 py-1 rounded text-gray-500 hover:bg-gray-100" title="取消">✕</button>
+                                </div>
+                            </template>
+                            <template x-if="editingId !== u.id">
+                                <div class="flex items-center gap-1 min-w-[120px]">
+                                    <span class="text-xs text-gray-700 break-all" x-text="u.admin_note || ''"></span>
+                                    <span x-show="!u.admin_note" class="text-xs text-gray-300">未备注</span>
+                                    <button @click="startEditNote(u)" class="ml-1 text-xs px-1.5 rounded hover:bg-blue-50" title="编辑备注">
+                                        <svg class="w-3.5 h-3.5 text-gray-400 hover:text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                                    </button>
+                                </div>
+                            </template>
+                        </td>
                         <td class="px-4 py-3 text-center">
                             <button @click="resetPassword(u)" class="text-xs px-2 py-1 rounded text-blue-600 hover:bg-blue-50">重置密码</button>
                             <button @click="toggleStatus(u.id, u.status)"
@@ -57,11 +76,29 @@
 function adminUsersApp() {
     return {
         users: [],
+        editingId: null,
+        noteDraft: '',
         async loadData() {
             try {
                 const data = await apiGet('/api/v1/admin/users');
                 if (data) this.users = data.users || [];
             } catch (e) { console.error(e); }
+        },
+        startEditNote(u) {
+            this.editingId = u.id;
+            this.noteDraft = u.admin_note || '';
+        },
+        cancelEdit() {
+            this.editingId = null;
+            this.noteDraft = '';
+        },
+        async saveNote(userId) {
+            try {
+                await apiPut(`/api/v1/admin/users/${userId}/note`, { note: this.noteDraft });
+                showToast('备注已保存', 'success');
+                this.editingId = null;
+                this.loadData();
+            } catch (e) { showToast('保存失败', 'error'); }
         },
         async updateRole(userId, roleCode) {
             try {

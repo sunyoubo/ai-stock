@@ -1,0 +1,107 @@
+{% extends "base.html" %}{% block title %}历史经验 - AI股市分析{% endblock %}{% block content %}
+<div x-data="tradingRuleApp()" x-init="load()">
+    <div class="flex items-center justify-between mb-6">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-800">历史经验</h1>
+            <p class="text-sm text-gray-500 mt-1">沉淀股票操作行为准则与原因，供投资决策参考。仅供参考，不构成投资建议。</p>
+        </div>
+        {% if user and 'admin' in user['roles'] %}
+        <button @click="openCreate()" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm">+ 新增准则</button>
+        {% endif %}
+    </div>
+
+    <div class="bg-white rounded-lg shadow-sm border overflow-hidden">
+        <template x-if="items.length > 0">
+            <div class="divide-y divide-gray-100">
+                <template x-for="r in items" :key="r.id">
+                    <div class="flex items-start justify-between gap-4 p-4 hover:bg-gray-50">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-2">
+                                <span class="text-sm font-semibold text-gray-800" x-text="(r.sort_order+1) + '.'"></span>
+                                <span class="text-sm font-medium text-gray-800" x-text="r.rule"></span>
+                            </div>
+                            <template x-if="r.reason">
+                                <p class="text-xs text-gray-500 mt-1 leading-5" x-text="'原因：' + r.reason"></p>
+                            </template>
+                        </div>
+                        {% if user and 'admin' in user['roles'] %}
+                        <div class="flex shrink-0 gap-2">
+                            <button @click="openEdit(r)" class="text-xs px-2.5 py-1 rounded bg-gray-100 text-gray-600 hover:bg-gray-200">编辑</button>
+                            <button @click="remove(r)" class="text-xs px-2.5 py-1 rounded bg-red-50 text-red-600 hover:bg-red-100">删除</button>
+                        </div>
+                        {% endif %}
+                    </div>
+                </template>
+            </div>
+        </template>
+        <template x-if="items.length === 0">
+            <p class="py-12 text-center text-gray-400">暂无历史经验记录</p>
+        </template>
+    </div>
+
+    <!-- 新增/编辑弹窗 -->
+    <div x-show="formOpen" x-cloak @click.self="formOpen=false" class="fixed inset-0 z-[70] bg-black/40 flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-xl w-full max-w-lg p-6">
+            <h3 class="text-lg font-semibold text-gray-800 mb-4" x-text="editingId ? '编辑准则' : '新增准则'"></h3>
+            <label class="text-sm text-gray-600 block mb-1">操作准则 <span class="text-red-500">*</span></label>
+            <input type="text" x-model="form.rule" maxlength="500" placeholder="例如：100万以内资金，股票数量控制在3只" class="w-full text-sm border rounded-lg px-3 py-2 mb-3">
+            <label class="text-sm text-gray-600 block mb-1">原因</label>
+            <textarea x-model="form.reason" rows="4" placeholder="说明为什么要遵守这条准则..." class="w-full text-sm border rounded-lg px-3 py-2 mb-3"></textarea>
+            <label class="text-sm text-gray-600 block mb-1">排序</label>
+            <input type="number" x-model="form.sort_order" min="0" class="w-32 text-sm border rounded-lg px-3 py-2 mb-4">
+            <div class="flex justify-end gap-2">
+                <button @click="formOpen=false" class="px-4 py-2 text-sm text-gray-500 hover:bg-gray-100 rounded-lg">取消</button>
+                <button @click="save()" class="px-4 py-2 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700" x-text="saving ? '保存中...' : '保存'"></button>
+            </div>
+            <p x-show="error" class="mt-3 text-xs text-red-500" x-text="error"></p>
+        </div>
+    </div>
+</div>
+<script>
+function tradingRuleApp() {
+    return {
+        items: [], total: 0, formOpen: false, editingId: null, saving: false, error: '',
+        form: {rule: '', reason: '', sort_order: 0},
+        async load() {
+            try {
+                const d = await apiGet('/api/v1/trading-rules?page=1&page_size=200');
+                if (d) { this.items = d.items || []; this.total = d.total || 0; }
+            } catch (e) { console.error(e); }
+        },
+        openCreate() {
+            this.editingId = null; this.error = '';
+            this.form = {rule: '', reason: '', sort_order: this.items.length};
+            this.formOpen = true;
+        },
+        openEdit(r) {
+            this.editingId = r.id; this.error = '';
+            this.form = {rule: r.rule || '', reason: r.reason || '', sort_order: r.sort_order || 0};
+            this.formOpen = true;
+        },
+        async save() {
+            const rule = (this.form.rule || '').trim();
+            if (!rule) { this.error = '请输入操作准则'; return; }
+            if (this.saving) return;
+            this.saving = true; this.error = '';
+            try {
+                const payload = {rule, reason: this.form.reason || null, sort_order: this.form.sort_order || 0};
+                if (this.editingId) await apiPut('/api/v1/trading-rules/' + this.editingId, payload);
+                else await apiPost('/api/v1/trading-rules', payload);
+                showToast('保存成功', 'success');
+                this.formOpen = false;
+                await this.load();
+            } catch (err) { this.error = (err.message || '保存失败'); }
+            finally { this.saving = false; }
+        },
+        async remove(r) {
+            if (!confirm('确定删除这条准则？')) return;
+            try {
+                await apiDelete('/api/v1/trading-rules/' + r.id);
+                showToast('已删除', 'success');
+                await this.load();
+            } catch (err) { showToast('删除失败: ' + (err.message || ''), 'error'); }
+        }
+    };
+}
+</script>
+{% endblock %}

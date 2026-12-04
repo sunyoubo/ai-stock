@@ -1,5 +1,5 @@
 from sqlalchemy import (
-    BigInteger, Column, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint,
+    BigInteger, Column, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
 
@@ -24,6 +24,9 @@ class AnalyzedCompany(Base, TimestampMixin):
     recent_negative = Column(Text, nullable=True)
     latest_info = Column(Text, nullable=True)
     latest_info_updated_at = Column(DateTime, nullable=True)
+    expected_listing_date = Column(Date, nullable=True)
+    latest_progress = Column(String(40), nullable=True)
+    latest_progress_reason = Column(Text, nullable=True)
     ipo_stage = Column(String(100), nullable=True)
     beneficiary_companies = Column(Text, nullable=True)  # JSON 数组：公司名称、股票代码、受益原因
     ai_model = Column(String(100), nullable=True)

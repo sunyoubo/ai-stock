@@ -57,7 +57,7 @@ update.sql          MySQL 生产数据库增量变更账本（只追加）
 
 配置由 `app/config.py` 从环境变量和根目录 `.env` 读取。`DATABASE_URL` 必须显式配置，代码不提供包含数据库凭据的默认连接串；默认端口为 8000。Docker Compose 同时启动 MySQL 8 和 Web 服务。代码也支持 SQLite，适合本地冒烟和测试。
 
-应用、Uvicorn 和定时任务日志统一写入根目录 `logs/ai-stock.log`，默认按每天零点或单文件达到 100MB 轮转，并清理 30 天前的轮转文件。日志目录、单文件大小和保留天数分别由 `LOG_DIR`、`LOG_MAX_BYTES`、`LOG_RETENTION_DAYS` 配置；`logs/` 属于本地运行产物，不得提交。
+应用、Uvicorn 和定时任务日志统一写入根目录 `logs/ai-stock.log`，默认按每天零点或单文件达到 100MB 轮转，并清理 3 天前的轮转文件。日志目录、单文件大小和保留天数分别由 `LOG_DIR`、`LOG_MAX_BYTES`、`LOG_RETENTION_DAYS` 配置；`logs/` 属于本地运行产物，不得提交。
 
 应用启动时会：
 

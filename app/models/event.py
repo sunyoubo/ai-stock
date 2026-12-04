@@ -4,6 +4,8 @@ from sqlalchemy import Column, Integer, BigInteger, String, Date, Numeric, Enum,
 
 from app.models.base import Base, TimestampMixin
 
+SQLITE_AUTOINCREMENT_ID = BigInteger().with_variant(Integer, "sqlite")
+
 
 class HistoricalEvent(Base, TimestampMixin):
     __tablename__ = "historical_events"
@@ -12,11 +14,11 @@ class HistoricalEvent(Base, TimestampMixin):
         Index("ix_he_category", "category"),
     )
 
-    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    id = Column(SQLITE_AUTOINCREMENT_ID, primary_key=True, autoincrement=True)
     title = Column(String(200), nullable=False)
     event_date = Column(Date, nullable=False)
     category = Column(
-        Enum("macro_economy", "international", "domestic_policy", "market", name="event_category"),
+        Enum("macro_economy", "international", "domestic_policy", "market", "index_adjustment", "market_event", name="event_category"),
         nullable=False,
     )
     sub_category = Column(String(50), nullable=True)
@@ -24,6 +26,9 @@ class HistoricalEvent(Base, TimestampMixin):
     keywords = Column(String(500), nullable=True)
     affected_markets = Column(JSON, nullable=True)
     affected_industries = Column(JSON, nullable=True)
+    affected_companies = Column(JSON, nullable=True)  # [{symbol,name,direction,change_pct,period,note}]
+    # 市场事件：对整个股票市场的影响方向（正向/负向）；仅 category='market_event' 使用
+    market_direction = Column(String(20), nullable=True)
     impact_duration_days = Column(Integer, nullable=True)
     response_strategy = Column(Text, nullable=True)
     lessons_learned = Column(Text, nullable=True)
@@ -36,7 +41,7 @@ class EventMarketImpact(Base):
         UniqueConstraint("event_id", "market", "period", name="uq_event_market_period"),
     )
 
-    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    id = Column(SQLITE_AUTOINCREMENT_ID, primary_key=True, autoincrement=True)
     event_id = Column(BigInteger, nullable=False)
     market = Column(String(20), nullable=False)
     impact_date = Column(Date, nullable=True)

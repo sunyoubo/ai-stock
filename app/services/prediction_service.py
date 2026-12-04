@@ -12,6 +12,46 @@ class PredictionService:
     def __init__(self, db: Session):
         self.db = db
 
+    @staticmethod
+    def _security_key(code):
+        """归一化证券代码用于去重：02050/2050、02228/02228.HK 视为同一证券。
+
+        A股代码为 6 位（6 开头，或 0/3 开头深市），保持不变；港股代码 4-5 位
+        （可能带前导 0 或 .HK 后缀），归一化后合并。
+        """
+        c = str(code or "").strip()
+        if not c:
+            return c
+        uc = c.upper()
+        for suffix in (".HK", ".HKEX", ".SEHK"):
+            if uc.endswith(suffix):
+                c = c[: -len(suffix)]
+                break
+        if c.isdigit():
+            if len(c) <= 4 or (len(c) == 5 and c.startswith("0")):
+                c = c.lstrip("0")
+        return c
+
+    @staticmethod
+    def _better_prediction(a, b):
+        """在合并重复证券时择优：优先保留带开盘价、置信度更高、代码更标准的一条。
+
+        标准代码指 A股 6 位、港股 5 位（如 02050）；漏前导 0 的 4 位（2050）视为
+        非标准写法，仅在无标准写法时保留。
+        """
+        def code_standard(p):
+            raw = str(p.stock_code or "").upper().split(".")[0]
+            return 2 if (raw.isdigit() and len(raw) in (6, 5)) else 0
+
+        def score(p):
+            s = 0
+            if p.opening_price is not None:
+                s += 4
+            s += (float(p.confidence_score) if p.confidence_score is not None else 0)
+            s += code_standard(p)
+            return s
+        return a if score(a) >= score(b) else b
+
     def get_predictions(self, direction: Optional[str] = None, confidence: Optional[str] = None,
                         date: Optional[str] = None, company_name: Optional[str] = None,
                         correctness: Optional[str] = None, page: int = 1, page_size: int = 20) -> dict:
@@ -40,19 +80,26 @@ class PredictionService:
         elif correctness:
             raise ValueError("预测正确性筛选无效")
 
-        total = query.count()
-        predictions = (
-            query.order_by(Prediction.confidence_score.desc())
-            .offset((page - 1) * page_size)
-            .limit(page_size)
-            .all()
-        )
+        predictions = query.order_by(Prediction.confidence_score.desc()).all()
+        # 同一证券的别名（02050/2050、02228/02228.HK）归一化后合并为一条展示，
+        # 避免因代码写法差异制造重复；A股+港股多地上市（代码不同）仍各自保留。
+        grouped = {}
+        for p in predictions:
+            key = self._security_key(p.stock_code)
+            existed = grouped.get(key)
+            if existed is None or self._better_prediction(p, existed) == p:
+                grouped[key] = p
+        deduped = list(grouped.values())
+        total = len(deduped)
+        deduped = sorted(deduped, key=lambda p: (p.confidence_score is not None and -float(p.confidence_score) or 1e18, p.id))
+        start = (page - 1) * page_size
+        page_items = deduped[start:start + page_size]
 
         return {
             "total": total,
             "page": page,
             "page_size": page_size,
-            "predictions": [self._format_prediction(p) for p in predictions],
+            "predictions": [self._format_prediction(p) for p in page_items],
         }
 
     def get_index_predictions(self, date=None, index_id=None, correctness=None, page=1, page_size=20):

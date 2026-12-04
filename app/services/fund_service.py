@@ -8,6 +8,12 @@ from app.models.stock import Stock
 from app.models.user import UserPin
 from app.core.timezone import format_shanghai
 
+# 持仓股分析页面明细展示条数上限：单股可能被上千只基金持有，
+# 全量返回会导致 JSON 体积爆炸（曾达 5.2MB）并拖垮前端渲染。
+# 此处仅限制“明细列表返回条数”，不影响 fund_count / 汇总市值 / change_summary 统计。
+HOLDING_FUNDS_DETAIL_LIMIT = 15   # 持仓基金明细（按持仓市值降序取前 N）
+CHANGES_DETAIL_LIMIT = 15         # 调仓变动明细（按报告期/基金代码倒序取前 N）
+
 
 class FundService:
     def __init__(self, db): self.db = db
@@ -63,114 +69,139 @@ class FundService:
                 "adjustments": [{"stock_code": x.stock_code, "stock_name": x.stock_name, "action": x.action,
                                   "ratio_change": self._num(x.ratio_change), "current_ratio": self._num(x.current_ratio)} for x in adjustments]}
 
-    def get_stock_analysis(self, company=None, fund=None, latest_action=None, page=1, page_size=20, user_id=None):
+    def get_stock_analysis(self, company=None, fund=None, latest_action=None, page=1, page_size=20, user_id=None, sort_by="market_value"):
+        """持仓股分析：先在数据库按 stock_code 聚合最新持仓，再对聚合结果排序分页，
+        仅对当前页股票加载明细，避免把全部最新持仓记录读进内存。
+        sort_by: market_value（基金持仓总市值倒序，默认）/ fund_count（持仓基金数量倒序）。
+        """
         if latest_action and latest_action not in {"increase", "decrease", "exit", "new"}:
             raise ValueError("最新变动筛选值无效")
+        company_text = str(company or "").strip()
+        fund_text = str(fund or "").strip()
+
+        # 每只基金的最新报告期（提升关联后只取最新持仓）
         latest_holding = self.db.query(
             FundHolding.fund_id.label("fund_id"), func.max(FundHolding.report_period).label("period")
         ).group_by(FundHolding.fund_id).subquery()
-        query = self.db.query(FundHolding, EquityFund).join(
-            latest_holding,
-            (FundHolding.fund_id == latest_holding.c.fund_id) & (FundHolding.report_period == latest_holding.c.period),
-        ).join(EquityFund, EquityFund.id == FundHolding.fund_id)
-        company_text = str(company or "").strip()
-        if company_text:
-            query = query.filter(or_(FundHolding.stock_name.contains(company_text, autoescape=True),
-                                     FundHolding.stock_code == company_text))
-        fund_text = str(fund or "").strip()
-        if fund_text:
-            query = query.filter(or_(EquityFund.fund_name.contains(fund_text, autoescape=True),
-                                     EquityFund.fund_code == fund_text))
-        groups = {}
-        for holding, fund_row in query.all():
-            group = groups.setdefault(holding.stock_code, {
-                "stock_code": holding.stock_code, "company_name": holding.stock_name,
-                "fund_holding_market_value": 0.0,
-                "fund_ids": set(), "updated_at": None, "holding_funds": [], "changes": [],
-            })
-            group["company_name"] = holding.stock_name or group["company_name"]
-            group["fund_holding_market_value"] += float(holding.market_value_10k or 0) / 10000
-            group["fund_ids"].add(fund_row.id)
-            group["holding_funds"].append({
-                "fund_code": fund_row.fund_code, "fund_name": fund_row.fund_name,
-                "fund_type": fund_row.fund_type, "report_period": holding.report_period,
-                "holding_ratio": self._num(holding.holding_ratio),
-                "shares_10k": self._num(holding.shares_10k),
-                "market_value_yi": round(float(holding.market_value_10k or 0) / 10000, 4),
-            })
-            timestamp = holding.updated_at or holding.created_at
-            if timestamp and (not group["updated_at"] or timestamp > group["updated_at"]): group["updated_at"] = timestamp
 
-        if groups:
+        # ---- 第一步：数据库聚合——按股票汇总最新持仓市值、基金数、最新时间 ----
+        agg_query = self.db.query(
+            FundHolding.stock_code.label("stock_code"),
+            func.MAX(FundHolding.stock_name).label("stock_name"),
+            func.COALESCE(func.SUM(FundHolding.market_value_10k), 0).label("mv10k"),
+            func.COUNT(func.DISTINCT(FundHolding.fund_id)).label("fund_count"),
+            func.MAX(FundHolding.updated_at).label("updated_at"),
+        ).join(
+            latest_holding,
+            (FundHolding.fund_id == latest_holding.c.fund_id)
+            & (FundHolding.report_period == latest_holding.c.period),
+        ).join(EquityFund, EquityFund.id == FundHolding.fund_id)
+        if company_text:
+            agg_query = agg_query.filter(or_(
+                FundHolding.stock_name.contains(company_text, autoescape=True),
+                FundHolding.stock_code == company_text,
+            ))
+        if fund_text:
+            agg_query = agg_query.filter(or_(
+                EquityFund.fund_name.contains(fund_text, autoescape=True),
+                EquityFund.fund_code == fund_text,
+            ))
+        agg_rows = agg_query.group_by(FundHolding.stock_code).all()
+        codes = [row.stock_code for row in agg_rows]
+        code_to_agg = {
+            row.stock_code: {
+                "company_name": (row.stock_name or row.stock_code),
+                "fund_holding_market_value": float(row.mv10k or 0) / 10000,
+                "fund_count": int(row.fund_count or 0),
+                "updated_at": row.updated_at,
+            }
+            for row in agg_rows
+        }
+
+        # ---- 第二步：对聚合出的股票批量查最新调仓概况（用于 latest_action 过滤 + change_summary） ----
+        changes_by_code = {}
+        if codes:
+            # 聚合层仅需每个股票的最新变动“动作集合”（用于 latest_action 过滤、
+            # latest_actions、change_summary 统计）；完整变动明细在第四步只对当前页加载。
             latest_change = self.db.query(
                 FundAdjustment.fund_id.label("fund_id"), FundAdjustment.stock_code.label("stock_code"),
                 func.max(FundAdjustment.report_period).label("period"),
-            ).filter(FundAdjustment.stock_code.in_(groups)).group_by(
+            ).filter(FundAdjustment.stock_code.in_(codes)).group_by(
                 FundAdjustment.fund_id, FundAdjustment.stock_code
             ).subquery()
-            change_query = self.db.query(FundAdjustment, EquityFund).join(
+            action_query = self.db.query(
+                FundAdjustment.stock_code.label("stock_code"),
+                FundAdjustment.action.label("action"),
+            ).join(
                 latest_change,
                 (FundAdjustment.fund_id == latest_change.c.fund_id)
                 & (FundAdjustment.stock_code == latest_change.c.stock_code)
                 & (FundAdjustment.report_period == latest_change.c.period),
             ).join(EquityFund, EquityFund.id == FundAdjustment.fund_id).filter(
-                FundAdjustment.action != "unchanged"
+                FundAdjustment.action.in_(["new", "increase", "decrease", "exit"])
             )
             if fund_text:
-                change_query = change_query.filter(or_(
-                    EquityFund.fund_name.contains(fund_text, autoescape=True), EquityFund.fund_code == fund_text
+                action_query = action_query.filter(or_(
+                    EquityFund.fund_name.contains(fund_text, autoescape=True),
+                    EquityFund.fund_code == fund_text,
                 ))
-            change_rows = change_query.all()
-            seen_changes = set()
-            for change, fund_row in sorted(change_rows, key=lambda pair: pair[0].updated_at or pair[0].created_at, reverse=True):
-                if change.stock_code not in groups: continue
-                key = (change.fund_id, change.stock_code)
-                if key in seen_changes: continue
-                seen_changes.add(key)
-                groups[change.stock_code]["changes"].append({
-                    "fund_code": fund_row.fund_code, "fund_name": fund_row.fund_name,
-                    "fund_type": fund_row.fund_type,
-                    "action": change.action, "ratio_change": self._num(change.ratio_change),
-                    "current_ratio": self._num(change.current_ratio), "report_period": change.report_period,
-                })
+            for stock_code, action in action_query.distinct().all():
+                changes_by_code.setdefault(stock_code, set()).add(action)
 
-        market_caps = {}
-        if groups:
+        # ---- 第三步：组装股票维度记录，应用 latest_action 过滤 + 排序 + 分页 ----
+        items = []
+        for code in codes:
+            agg = code_to_agg[code]
+            actions = sorted(
+                (changes_by_code.get(code) or set()) & {"new", "increase", "decrease", "exit"},
+                key=("new", "increase", "decrease", "exit").index,
+            )
+            if latest_action and latest_action not in actions:
+                continue
+            items.append({
+                "stock_code": code,
+                "company_name": agg["company_name"],
+                "fund_holding_market_value": round(agg["fund_holding_market_value"], 4),
+                "fund_count": agg["fund_count"],
+                "_updated_at": agg["updated_at"],
+                "latest_actions": actions,
+            })
+
+        if items:
+            codes_page_all = [it["stock_code"] for it in items]
+            market_caps = {}
             for code, cap, circulating_cap, updated in self.db.query(
                 CompanyListing.stock_code, CompanyListing.current_market_cap,
                 CompanyListing.circulating_market_cap, CompanyListing.updated_at
-            ).filter(CompanyListing.stock_code.in_(groups)).all():
+            ).filter(CompanyListing.stock_code.in_(codes_page_all)).all():
                 if code not in market_caps or (cap is not None and market_caps[code][0] is None):
                     market_caps[code] = (cap, circulating_cap, updated)
-            for stock in self.db.query(Stock).filter(Stock.stock_code.in_(groups)).all():
+            for stock in self.db.query(Stock).filter(Stock.stock_code.in_(codes_page_all)).all():
                 existing = market_caps.get(stock.stock_code, (None, None, None))
                 market_caps[stock.stock_code] = (
                     existing[0] if existing[0] is not None else stock.total_market_cap,
                     existing[1] if existing[1] is not None else stock.circulating_market_cap,
                     max([value for value in (existing[2], stock.updated_at) if value], default=None),
                 )
-        items = []
-        for code, group in groups.items():
-            if latest_action and not any(change["action"] == latest_action for change in group["changes"]): continue
-            actions = []
-            for action in ("new", "increase", "decrease", "exit"):
-                if any(change["action"] == action for change in group["changes"]): actions.append(action)
-            cap, circulating_cap, listing_updated = market_caps.get(code, (None, None, None))
-            updated = max([value for value in (group["updated_at"], listing_updated) if value], default=None)
-            items.append({
-                "stock_code": code, "company_name": group["company_name"],
-                "company_market_cap": self._num(cap),
-                "updated_at": format_shanghai(updated),
-                "fund_holding_market_value": round(group["fund_holding_market_value"], 4),
-                "circulating_market_cap": self._num(circulating_cap),
-                "holding_to_circulating_pct": round(group["fund_holding_market_value"] / float(circulating_cap) * 100, 4) if circulating_cap else None,
-                "holding_to_total_pct": round(group["fund_holding_market_value"] / float(cap) * 100, 4) if cap else None,
-                "fund_count": len(group["fund_ids"]), "latest_actions": actions,
-                "holding_funds": sorted(group["holding_funds"], key=lambda x: (-x["market_value_yi"], x["fund_code"])),
-                "change_summary": {action: sum(1 for change in group["changes"] if change["action"] == action)
-                                   for action in ("new", "increase", "decrease", "exit")},
-                "changes": sorted(group["changes"], key=lambda x: (x["report_period"], x["fund_code"]), reverse=True),
-            })
+
+            # 平均持仓市值/基金数已知，但 holding_funds 明细只对当前页股票加载
+            page_items = items
+            for it in page_items:
+                code = it["stock_code"]
+                cap, circulating_cap, listing_updated = market_caps.get(code, (None, None, None))
+                updated = max([value for value in (it["_updated_at"], listing_updated) if value], default=None)
+                it["company_market_cap"] = self._num(cap)
+                it["circulating_market_cap"] = self._num(circulating_cap)
+                it["updated_at"] = format_shanghai(updated)
+                it["holding_to_circulating_pct"] = (
+                    round(it["fund_holding_market_value"] / float(circulating_cap) * 100, 4)
+                    if circulating_cap else None
+                )
+                it["holding_to_total_pct"] = (
+                    round(it["fund_holding_market_value"] / float(cap) * 100, 4) if cap else None
+                )
+                del it["_updated_at"]
+
         pinned_codes = set()
         if user_id is not None:
             pinned_codes = {key for key, in self.db.query(UserPin.item_key).filter_by(
@@ -178,10 +209,154 @@ class FundService:
             ).all()}
         for item in items:
             item["is_pinned"] = item["stock_code"] in pinned_codes
-        items.sort(key=lambda x: (not x["is_pinned"], -x["fund_holding_market_value"], x["stock_code"]))
-        total = len(items); start = (page - 1) * page_size
+
+        # 置顶始终最前；其余按所选字段倒序排序（默认基金持仓总市值），代码升序兜底
+        if sort_by == "fund_count":
+            items.sort(key=lambda x: (not x["is_pinned"], -(x["fund_count"] or 0), x["stock_code"]))
+        else:
+            items.sort(key=lambda x: (not x["is_pinned"], -(x["fund_holding_market_value"] or 0), x["stock_code"]))
+
+        # ---- 第四步：仅为当前页股票加载 holding_funds 明细 ----
+        page_codes = [it["stock_code"] for it in items[(page - 1) * page_size: page * page_size]]
+        holding_funds_by_code = {code: [] for code in page_codes}
+        if page_codes:
+            latest_holding_p = latest_holding
+            holding_query = self.db.query(
+                FundHolding.stock_code.label("stock_code"),
+                FundHolding.holding_ratio.label("holding_ratio"),
+                FundHolding.shares_10k.label("shares_10k"),
+                FundHolding.market_value_10k.label("market_value_10k"),
+                FundHolding.report_period.label("report_period"),
+                EquityFund.fund_code, EquityFund.fund_name, EquityFund.fund_type,
+            ).join(
+                latest_holding_p,
+                (FundHolding.fund_id == latest_holding_p.c.fund_id)
+                & (FundHolding.report_period == latest_holding_p.c.period),
+            ).join(EquityFund, EquityFund.id == FundHolding.fund_id).filter(
+                FundHolding.stock_code.in_(page_codes)
+            )
+            if fund_text:
+                holding_query = holding_query.filter(or_(
+                    EquityFund.fund_name.contains(fund_text, autoescape=True),
+                    EquityFund.fund_code == fund_text,
+                ))
+            for row in holding_query.all():
+                holding_funds_by_code[row.stock_code].append({
+                    "fund_code": row.fund_code, "fund_name": row.fund_name,
+                    "fund_type": row.fund_type, "report_period": row.report_period,
+                    "holding_ratio": self._num(row.holding_ratio),
+                    "shares_10k": self._num(row.shares_10k),
+                    "market_value_yi": round(float(row.market_value_10k or 0) / 10000, 4),
+                })
+
+        total = len(items)
+        start = (page - 1) * page_size
+        page_items = items[start:start + page_size]
+        page_codes = [it["stock_code"] for it in page_items]
+
+        # ---- 第四步：仅为当前页股票加载 holding_funds 与 changes 明细 ----
+        holding_funds_by_code = {code: [] for code in page_codes}
+        changes_by_code_detail = {code: [] for code in page_codes}
+        if page_codes:
+            latest_holding_p = latest_holding
+            holding_query = self.db.query(
+                FundHolding.stock_code.label("stock_code"),
+                FundHolding.holding_ratio.label("holding_ratio"),
+                FundHolding.shares_10k.label("shares_10k"),
+                FundHolding.market_value_10k.label("market_value_10k"),
+                FundHolding.report_period.label("report_period"),
+                EquityFund.fund_code, EquityFund.fund_name, EquityFund.fund_type,
+            ).join(
+                latest_holding_p,
+                (FundHolding.fund_id == latest_holding_p.c.fund_id)
+                & (FundHolding.report_period == latest_holding_p.c.period),
+            ).join(EquityFund, EquityFund.id == FundHolding.fund_id).filter(
+                FundHolding.stock_code.in_(page_codes)
+            )
+            if fund_text:
+                holding_query = holding_query.filter(or_(
+                    EquityFund.fund_name.contains(fund_text, autoescape=True),
+                    EquityFund.fund_code == fund_text,
+                ))
+            for row in holding_query.all():
+                holding_funds_by_code[row.stock_code].append({
+                    "fund_code": row.fund_code, "fund_name": row.fund_name,
+                    "fund_type": row.fund_type, "report_period": row.report_period,
+                    "holding_ratio": self._num(row.holding_ratio),
+                    "shares_10k": self._num(row.shares_10k),
+                    "market_value_yi": round(float(row.market_value_10k or 0) / 10000, 4),
+                })
+
+            latest_change_detail = self.db.query(
+                FundAdjustment.fund_id.label("fund_id"), FundAdjustment.stock_code.label("stock_code"),
+                func.max(FundAdjustment.report_period).label("period"),
+            ).filter(FundAdjustment.stock_code.in_(page_codes)).group_by(
+                FundAdjustment.fund_id, FundAdjustment.stock_code
+            ).subquery()
+            change_query = self.db.query(
+                FundAdjustment.fund_id.label("fund_id"),
+                FundAdjustment.action.label("action"),
+                FundAdjustment.ratio_change.label("ratio_change"),
+                FundAdjustment.current_ratio.label("current_ratio"),
+                FundAdjustment.report_period.label("report_period"),
+                FundAdjustment.updated_at.label("updated_at"),
+                FundAdjustment.created_at.label("created_at"),
+                FundAdjustment.stock_code.label("stock_code"),
+                EquityFund.fund_code, EquityFund.fund_name, EquityFund.fund_type,
+            ).join(
+                latest_change_detail,
+                (FundAdjustment.fund_id == latest_change_detail.c.fund_id)
+                & (FundAdjustment.stock_code == latest_change_detail.c.stock_code)
+                & (FundAdjustment.report_period == latest_change_detail.c.period),
+            ).join(EquityFund, EquityFund.id == FundAdjustment.fund_id).filter(
+                FundAdjustment.action != "unchanged"
+            )
+            if fund_text:
+                change_query = change_query.filter(or_(
+                    EquityFund.fund_name.contains(fund_text, autoescape=True),
+                    EquityFund.fund_code == fund_text,
+                ))
+            seen_changes = set()
+            change_rows = sorted(
+                change_query.all(),
+                key=lambda r: (r.updated_at or r.created_at) is None,
+            )
+            change_rows.sort(key=lambda r: r.updated_at or r.created_at, reverse=True)
+            for row in change_rows:
+                key = (row.fund_id, row.stock_code)
+                if key in seen_changes:
+                    continue
+                seen_changes.add(key)
+                changes_by_code_detail.setdefault(row.stock_code, []).append({
+                    "fund_code": row.fund_code, "fund_name": row.fund_name,
+                    "fund_type": row.fund_type,
+                    "action": row.action, "ratio_change": self._num(row.ratio_change),
+                    "current_ratio": self._num(row.current_ratio), "report_period": row.report_period,
+                })
+
+        out_items = []
+        for it in page_items:
+            code = it["stock_code"]
+            # 汇总统计必须基于截断前的完整明细（保证 fund_count/市值/change_summary 精确）
+            holding_funds_all = sorted(
+                holding_funds_by_code.get(code, []),
+                key=lambda x: (-x["market_value_yi"], x["fund_code"]),
+            )
+            detail_changes_all = sorted(
+                changes_by_code_detail.get(code, []),
+                key=lambda x: (x["report_period"], x["fund_code"]), reverse=True,
+            )
+            out_items.append({
+                **it,
+                "holding_funds": holding_funds_all[:HOLDING_FUNDS_DETAIL_LIMIT],
+                "holding_funds_total": len(holding_funds_all),
+                "changes": detail_changes_all[:CHANGES_DETAIL_LIMIT],
+                "changes_total": len(detail_changes_all),
+                "change_summary": {action: sum(1 for c in detail_changes_all if c["action"] == action)
+                                   for action in ("new", "increase", "decrease", "exit")},
+            })
         return {"total": total, "page": page, "page_size": page_size,
-                "total_pages": (total + page_size - 1) // page_size, "items": items[start:start + page_size]}
+                "total_pages": (total + page_size - 1) // page_size, "items": out_items}
 
     def set_stock_pin(self, user_id, stock_code, pinned):
         code = str(stock_code or "").strip()

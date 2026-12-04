@@ -74,7 +74,23 @@ async def industry_list(request: Request, db: Session = Depends(get_db)):
     redirect = _require_login(request)
     if redirect:
         return redirect
-    return _render(request, "industry/list.html")
+    return RedirectResponse(url="/industry/themes", status_code=302)
+
+
+@router.get("/industry/themes")
+async def industry_theme_list(request: Request, db: Session = Depends(get_db)):
+    redirect = _require_login(request)
+    if redirect:
+        return redirect
+    return _render(request, "industry/list.html", {"industry_category": "theme"})
+
+
+@router.get("/industry/shenwan")
+async def industry_shenwan_list(request: Request, db: Session = Depends(get_db)):
+    redirect = _require_login(request)
+    if redirect:
+        return redirect
+    return _render(request, "industry/list.html", {"industry_category": "shenwan"})
 
 
 @router.get("/industry/{code}")
@@ -166,7 +182,32 @@ async def event_list(request: Request, db: Session = Depends(get_db)):
     redirect = _require_login(request)
     if redirect:
         return redirect
-    return _render(request, "event/list.html")
+    # 事件分析已拆分为 周期事件/市场事件 两个子目录，/event 作为入口跳转到 周期事件
+    return RedirectResponse(url="/event/cycle", status_code=302)
+
+
+@router.get("/trading-rules")
+async def trading_rules(request: Request, db: Session = Depends(get_db)):
+    redirect = _require_login(request)
+    if redirect:
+        return redirect
+    return _render(request, "trading_rules/list.html")
+
+
+@router.get("/event/cycle")
+async def event_cycle(request: Request, db: Session = Depends(get_db)):
+    redirect = _require_login(request)
+    if redirect:
+        return redirect
+    return _render(request, "event/list.html", {"event_type": "cycle"})
+
+
+@router.get("/event/market")
+async def event_market(request: Request, db: Session = Depends(get_db)):
+    redirect = _require_login(request)
+    if redirect:
+        return redirect
+    return _render(request, "event/list.html", {"event_type": "market"})
 
 
 @router.get("/event/create")
@@ -202,6 +243,17 @@ async def admin_scheduled_tasks(request: Request, db: Session = Depends(get_db))
     if not user or "admin" not in user.get("roles", []):
         return RedirectResponse(url="/dashboard", status_code=302)
     return _render(request, "tasks/list.html")
+
+
+@router.get("/admin/task-plans")
+async def admin_task_plans(request: Request, db: Session = Depends(get_db)):
+    redirect = _require_login(request)
+    if redirect:
+        return redirect
+    user = request.state.user
+    if not user or "admin" not in user.get("roles", []):
+        return RedirectResponse(url="/dashboard", status_code=302)
+    return _render(request, "admin/task_plans.html")
 
 
 @router.get("/admin/users")

@@ -1,14 +1,16 @@
 from datetime import datetime
 import json
 import logging
+import threading
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.company_analysis import AnalyzedCompany, CompanyListing, CompanyWatch
 from app.models.high_risk import HighRiskCompany
 from app.models.fund import EquityFund, FundAdjustment, FundHolding
+from app.models.stock import Stock
 from app.core.timezone import format_shanghai
 from app.services.company_ai_service import CompanyAIService
 
@@ -19,11 +21,11 @@ logger = logging.getLogger(__name__)
 COMPANY_FIELDS = {
     "core_business", "industry_position", "risk_info", "latest_info", "ipo_stage", "beneficiary_companies", "ai_estimated_valuation",
     "recent_positive", "recent_negative", "listing_info", "dynamic_pe", "dynamic_pb",
-    "current_market_cap", "current_price", "ai_estimated_price", "ai_target_reason",
+    "current_market_cap", "current_price", "ai_estimated_price", "ai_target_reason", "expected_listing_date",
 }
 DYNAMIC_FIELDS = {
     "risk_info", "latest_info", "ipo_stage", "beneficiary_companies", "ai_estimated_valuation", "recent_positive", "recent_negative",
-    "dynamic_pe", "dynamic_pb", "current_market_cap", "current_price", "ai_estimated_price", "ai_target_reason",
+    "dynamic_pe", "dynamic_pb", "current_market_cap", "current_price", "ai_estimated_price", "ai_target_reason", "expected_listing_date",
 }
 LISTED_PAGE_FIELDS = {
     "listing_info", "latest_info", "current_price", "ai_estimated_price", "ai_target_reason", "recent_positive",
@@ -32,36 +34,59 @@ LISTED_PAGE_FIELDS = {
 }
 UNLISTED_PAGE_FIELDS = {
     "listing_info", "latest_info", "ipo_stage", "beneficiary_companies", "core_business",
-    "industry_position", "risk_info", "ai_estimated_valuation",
+    "industry_position", "risk_info", "ai_estimated_valuation", "expected_listing_date",
 }
 
 EXCHANGE_ALIASES = {
-    "上海证券交易所": "上交所", "上海交易所": "上交所", "SSE": "上交所",
-    "深圳证券交易所": "深交所", "深圳交易所": "深交所", "SZSE": "深交所",
-    "香港证券交易所": "港交所", "香港联合交易所": "港交所", "联交所": "港交所", "HKEX": "港交所",
-    "北京证券交易所": "北交所", "BSE": "北交所",
+    "上海证券交易所": "上交所", "上海交易所": "上交所", "SSE": "上交所", "上交所": "上交所",
+    "深圳证券交易所": "深交所", "深圳交易所": "深交所", "SZSE": "深交所", "深交所": "深交所",
+    "香港证券交易所": "港交所", "香港联合交易所": "港交所", "联交所": "港交所",
+    "香港交易所": "港交所", "港交所": "港交所", "HKEX": "港交所", "SEHK": "港交所",
+    "北京证券交易所": "北交所", "BSE": "北交所", "北交所": "北交所",
 }
 
 
 def _normalize_exchange(value):
-    """把同一交易所的常见全称、简称和英文缩写统一为展示标准名。"""
+    """把同一交易所的常见全称、简称、板块名和英文缩写统一为展示标准名。
+
+    支持“深交所创业板/中小板”“上交所科创板”等带板块的写法——它们都属于对应
+    交易所，回归为标准交易所名，避免同一股票因交易所别名被误判为多地上市。
+    """
     name = str(value or "未上市").strip()
     direct = EXCHANGE_ALIASES.get(name)
     if direct:
         return direct
     upper = name.upper()
     compact = upper.replace(" ", "").replace("（", "(").replace("）", ")")
-    if "上海证券交易所" in name or "上海交易所" in name or compact in {"SSE", "SSE交易所"} or "(SSE)" in compact:
+    # 按交易所“家族关键词”先匹配，兼容“香港交易所（人民币柜台/港币柜台）”等扩展名
+    if "上海" in name or "上交所" in name or "科创板" in name or compact in {"SSE"} or "(SSE)" in compact:
         return "上交所"
-    if "深圳证券交易所" in name or "深圳交易所" in name or compact in {"SZSE", "SZSE交易所"} or "(SZSE)" in compact:
+    if "深圳" in name or "深交所" in name or "创业板" in name or "中小板" in name or compact in {"SZSE"} or "(SZSE)" in compact:
         return "深交所"
-    if "香港证券交易所" in name or "香港联合交易所" in name or "港交所" in name or "联交所" in name or compact in {"HKEX", "SEHK"} or "(HKEX)" in compact:
+    if "香港" in name or "港交所" in name or "联交所" in name or compact in {"HKEX", "SEHK"} or "(HKEX)" in compact:
         return "港交所"
-    if "北京证券交易所" in name or "北京交易所" in name or compact in {"BSE", "北交所"}:
+    if "北京" in name or "北交所" in name or compact in {"BSE"}:
         return "北交所"
     if name in {"未上市", "非上市", "尚未上市"}:
         return "未上市"
     return name
+
+
+def _listing_key(exchange, code):
+    """同一证券的重复挂牌按 (交易所, 归一化代码) 聚合，避免误判为多地上市。
+
+    港股代码存在带前导 0（02050）与不带前导 0（2050）两种写法，或带/不带
+    .HK 后缀（02228 与 02228.HK）两种写法，都属于同一只股票，归一化后归为一组。
+    """
+    code_norm = str(code or "").strip()
+    if exchange == "港交所" and code_norm:
+        # 去掉 .HK/.HKEX 等交易所后缀，再统一去前导 0
+        for suffix in (".HK", ".HKEX", ".SEHK", ".SS", ".SZ"):
+            if code_norm.upper().endswith(suffix):
+                code_norm = code_norm[: -len(suffix)]
+                break
+        code_norm = code_norm.lstrip("0")
+    return exchange, code_norm
 
 
 def _derive_risk_level(risk_info):
@@ -138,7 +163,11 @@ class CompanyAnalysisService:
         self, user_id, company_name, personal_note=None, watch_limit=None,
         requested_market_type=None,
     ):
-        """先保存公司和关注关系，再尝试用 AI 补充共享公共资料。"""
+        """先立即保存公司和关注关系并返回，再用后台线程异步补充 AI 共享公共资料。
+
+        调用方（前台页面）无需等待 AI 联网分析，公司会先出现在关注列表里，
+        随后 AI 在后台补齐核心业务、行业地位、风险、估值等共享字段。
+        """
         name = (company_name or "").strip()
         if not name:
             raise ValueError("请输入公司名称")
@@ -154,7 +183,7 @@ class CompanyAnalysisService:
                 user_id, company, personal_note, watch_limit, reused_existing=True,
             )
 
-        # 先提交占位公司与用户关注。即使模型超时、联网搜索失败或返回异常，
+        # 先提交占位公司与用户关注。即使后台 AI 超时、联网搜索失败或返回异常，
         # 用户刚添加的公司和个人备注也不会丢失。
         company = AnalyzedCompany(company_name=name)
         self.db.add(company)
@@ -170,81 +199,116 @@ class CompanyAnalysisService:
             reused_existing=False, market_type=market_type,
         )
 
+        # 后台线程异步执行 AI 补齐。占位公司已通过 _attach_watch 提交落库，
+        # 后台用绑定同一引擎的独立会话读取并更新，避免与请求会话竞争。
+        company_id = company.id
+        from sqlalchemy.orm import sessionmaker
+        bg_factory = sessionmaker(bind=self.db.get_bind())
+        threading.Thread(
+            target=self._run_ai_completion,
+            args=(company_id,),
+            kwargs={
+                "session_factory": bg_factory,
+                "user_id": user_id,
+                "personal_note": personal_note,
+            },
+            daemon=True,
+        ).start()
+
+        initial_result["ai_analysis_succeeded"] = True
+        initial_result["ai_pending"] = True
+        return initial_result
+
+    def _run_ai_completion(self, company_id, session_factory, user_id=None, personal_note=None):
+        """后台线程：用独立数据库会话为占位公司运行 AI 补齐与身份合并。
+
+        session_factory 必须绑定与请求会话相同的引擎（生产为 MySQL、测试为隔离
+        SQLite），以保证后台写入落在正确的库。与 ai_upsert 同进程执行，使用全新
+        会话避免复用已返回请求的会话。AI 失败只记录日志，不丢失已落库的公司。
+        """
+        db = session_factory()
         try:
-            data = CompanyAIService(self.db).analyze(name)
+            company = db.query(AnalyzedCompany).filter(
+                AnalyzedCompany.id == company_id
+            ).first()
+            if company is None:
+                return
+            try:
+                data = CompanyAIService(db).analyze(
+                    company.company_name, prev_info=company.latest_info
+                )
+            except Exception:
+                db.rollback()
+                logger.exception(
+                    "Background AI company analysis failed: company_id=%s", company_id
+                )
+                return
+
+            # AI 返回法定名称后，识别可能已存在的共享主体（名称或交易所+代码）。
+            canonical_name = data.get("company_name", company.company_name).strip()
+            resolved_company = db.query(AnalyzedCompany).filter(
+                AnalyzedCompany.id != company.id,
+                AnalyzedCompany.company_name == canonical_name,
+            ).first()
+            if not resolved_company:
+                for item in data.get("listings") or []:
+                    code = str(item.get("stock_code") or "").strip()
+                    exchange = str(item.get("exchange") or "").strip()
+                    if code and exchange:
+                        existing_listing = db.query(CompanyListing).filter_by(
+                            exchange=exchange, stock_code=code
+                        ).first()
+                        if existing_listing and existing_listing.company_id != company.id:
+                            resolved_company = existing_listing.company
+                            break
+
+            if resolved_company:
+                self._merge_into_resolved(
+                    db, user_id, company, resolved_company, personal_note
+                )
+                return
+
+            if canonical_name and canonical_name != company.company_name:
+                company.company_name = canonical_name
+            # 上市公司的“待核实”记录只用于模型失败时保证页面可见；拿到真实
+            # 上市信息后立即移除，避免展示成额外交易所。
+            if data.get("listings"):
+                pending_listings = db.query(CompanyListing).filter_by(
+                    company_id=company.id, exchange="待核实"
+                ).all()
+                for pending_listing in pending_listings:
+                    db.delete(pending_listing)
+                db.flush()
+            # 用与当前会话一致的 service 实例执行字段应用，确保使用后台会话。
+            CompanyAnalysisService(db)._apply_ai(company, data)
+            db.commit()
         except Exception:
-            self.db.rollback()
-            logger.exception("AI company analysis failed after company was persisted: company_id=%s", company.id)
-            watch = self.db.query(CompanyWatch).filter_by(
-                user_id=user_id, company_id=company.id
-            ).first()
-            result = self._format(watch) if watch else initial_result
-            result.update({
-                "reused_existing": False,
-                "ai_analysis_succeeded": False,
-                "ai_message": "公司已保存，AI分析失败，可稍后点击AI更新重试",
-            })
-            return result
+            db.rollback()
+            logger.exception(
+                "Background AI company completion failed: company_id=%s", company_id
+            )
+        finally:
+            db.close()
 
-        canonical_name = data.get("company_name", name).strip()
-        resolved_company = self.db.query(AnalyzedCompany).filter(
-            AnalyzedCompany.id != company.id,
-            AnalyzedCompany.company_name == canonical_name,
-        ).first()
-        # AI 返回法定名称后，再以交易所和股票代码识别可能已存在的共享主体。
-        if not resolved_company:
-            for item in data.get("listings") or []:
-                code = str(item.get("stock_code") or "").strip()
-                exchange = str(item.get("exchange") or "").strip()
-                if code and exchange:
-                    existing_listing = self.db.query(CompanyListing).filter_by(
-                        exchange=exchange, stock_code=code
-                    ).first()
-                    if existing_listing and existing_listing.company_id != company.id:
-                        resolved_company = existing_listing.company
-                        break
-
-        if resolved_company:
-            placeholder_watch = self.db.query(CompanyWatch).filter_by(
-                user_id=user_id, company_id=company.id
-            ).first()
-            target_watch = self.db.query(CompanyWatch).filter_by(
-                user_id=user_id, company_id=resolved_company.id
-            ).first()
-            if target_watch:
-                if personal_note is not None:
-                    target_watch.personal_note = personal_note
-                if placeholder_watch:
-                    self.db.delete(placeholder_watch)
-            elif placeholder_watch:
-                placeholder_watch.company_id = resolved_company.id
-                target_watch = placeholder_watch
-            self.db.delete(company)
-            self.db.commit()
-            self.db.refresh(target_watch)
-            result = self._format(target_watch)
-            result.update({"reused_existing": True, "ai_analysis_succeeded": True})
-            return result
-
-        if canonical_name and canonical_name != company.company_name:
-            company.company_name = canonical_name
-        # 上市公司的“待核实”记录只用于模型失败时保证页面可见；拿到真实
-        # 上市信息后立即移除，避免展示成额外交易所。
-        if data.get("listings"):
-            pending_listings = self.db.query(CompanyListing).filter_by(
-                company_id=company.id, exchange="待核实"
-            ).all()
-            for pending_listing in pending_listings:
-                self.db.delete(pending_listing)
-            self.db.flush()
-        self._apply_ai(company, data)
-        self.db.commit()
-        watch = self.db.query(CompanyWatch).filter_by(
+    def _merge_into_resolved(self, db, user_id, company, resolved_company, personal_note):
+        """将占位公司合并到已存在的共享主体，并保留当前用户的关注。"""
+        placeholder_watch = db.query(CompanyWatch).filter_by(
             user_id=user_id, company_id=company.id
         ).first()
-        result = self._format(watch)
-        result.update({"reused_existing": False, "ai_analysis_succeeded": True})
-        return result
+        target_watch = db.query(CompanyWatch).filter_by(
+            user_id=user_id, company_id=resolved_company.id
+        ).first()
+        if target_watch:
+            if personal_note is not None:
+                target_watch.personal_note = personal_note
+            if placeholder_watch:
+                db.delete(placeholder_watch)
+        elif placeholder_watch:
+            placeholder_watch.company_id = resolved_company.id
+        db.delete(company)
+        db.commit()
+        if target_watch:
+            db.refresh(target_watch)
 
     def _find_existing_company(self, name):
         """按共享公司全称或已知股票简称查找，不借助 AI 做身份解析。"""
@@ -301,7 +365,10 @@ class CompanyAnalysisService:
         return query.count()
 
     def refresh(self, user_id, company_id, mode="all", fields=None, instruction=None):
-        """按全量、动态或指定字段刷新共享信息，绝不触碰个人备注。"""
+        """按全量、动态或指定字段刷新共享信息，后台异步执行，绝不触碰个人备注。
+
+        校验通过后立即返回，AI 联网更新在后台线程执行，前端不阻塞。
+        """
         watch = self.db.query(CompanyWatch).filter_by(user_id=user_id, company_id=company_id).first()
         if not watch:
             raise ValueError("未关注该公司")
@@ -313,12 +380,58 @@ class CompanyAnalysisService:
         extra = (instruction or "").strip()
         if len(extra) > 1000:
             raise ValueError("补充要求不能超过1000字")
-        data = CompanyAIService(self.db).analyze(
-            watch.company.company_name, fields=sorted(selected), instruction=extra
-        )
-        self._apply_ai(watch.company, data, selected_fields=selected)
-        self.db.commit()
-        return self._format(watch)
+
+        company_name = watch.company.company_name
+        company_id = watch.company_id
+        latest_info = watch.company.latest_info
+
+        from sqlalchemy.orm import sessionmaker
+        bg_factory = sessionmaker(bind=self.db.get_bind())
+        threading.Thread(
+            target=self._run_ai_refresh,
+            args=(company_id, company_name),
+            kwargs={
+                "session_factory": bg_factory,
+                "selected_fields": sorted(selected),
+                "instruction": extra,
+                "prev_info": latest_info,
+            },
+            daemon=True,
+        ).start()
+        return {"status": "pending", "company_id": company_id, "ai_pending": True}
+
+    def _run_ai_refresh(self, company_id, company_name, session_factory,
+                        selected_fields=None, instruction="", prev_info=None):
+        """后台线程：用独立数据库会话为指定公司刷新共享信息。"""
+        db = session_factory()
+        try:
+            company = db.query(AnalyzedCompany).filter(
+                AnalyzedCompany.id == company_id
+            ).first()
+            if company is None:
+                return
+            try:
+                data = CompanyAIService(db).analyze(
+                    company.company_name, fields=selected_fields, instruction=instruction,
+                    prev_info=company.latest_info or prev_info,
+                )
+            except Exception:
+                db.rollback()
+                logger.exception(
+                    "Background AI company refresh failed: company_id=%s", company_id
+                )
+                return
+            CompanyAnalysisService(db)._apply_ai(
+                company, data, selected_fields=selected_fields
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception(
+                "Background AI company refresh completion failed: company_id=%s", company_id
+            )
+        finally:
+            db.close()
 
     def update_note(self, user_id, company_id, note):
         """更新当前用户私有备注，不修改其他用户数据。"""
@@ -371,6 +484,21 @@ class CompanyAnalysisService:
                     company.risk_level = _derive_risk_level(value)
                 if field == "latest_info":
                     company.latest_info_updated_at = datetime.utcnow()
+        if enabled("expected_listing_date"):
+            elv = data.get("expected_listing_date")
+            if isinstance(elv, str) and elv.strip():
+                try:
+                    company.expected_listing_date = datetime.strptime(elv.strip()[:10], "%Y-%m-%d").date()
+                except ValueError:
+                    company.expected_listing_date = None
+            else:
+                company.expected_listing_date = None
+        # 方案2：「当日 AI 进展判断」。AI 对比此前最新信息与本次刷新结果，
+        # 判断今日是否出现实质进展（阶段推进/新披露/里程碑等），结果回写到页面展示。
+        if data.get("has_progress") is not None:
+            company.latest_progress = "progress" if data.get("has_progress") else "no_progress"
+            reason = str(data.get("progress_reason") or "").strip()
+            company.latest_progress_reason = reason[:300] or None
         if enabled("ipo_stage") and "ipo_stage" in data:
             company.ipo_stage = str(data.get("ipo_stage") or "").strip()[:100] or None
         if enabled("beneficiary_companies") and "beneficiary_companies" in data:
@@ -432,7 +560,7 @@ class CompanyAnalysisService:
         rows = sorted(company.listings, key=lambda row: row.updated_at or datetime.min)
         for row in rows:
             exchange = _normalize_exchange(row.exchange)
-            key = (exchange, row.stock_code or "")
+            key = _listing_key(exchange, row.stock_code)
             item = grouped.setdefault(key, {
                 "stock_code": row.stock_code, "stock_name": row.stock_name, "exchange": exchange,
                 "listing_status": row.listing_status, "dynamic_pe": None, "dynamic_pb": None,
@@ -450,6 +578,18 @@ class CompanyAnalysisService:
                     item[field] = float(value)
             if row.ai_target_reason:
                 item["ai_target_reason"] = row.ai_target_reason
+        # 港交所股票代码统一为 5 位标准格式（如 2050 -> 02050，02228.HK -> 02228），
+        # 避免 02050/2050、02228/02228.HK 混用
+        for item in grouped.values():
+            if item["exchange"] == "港交所" and item.get("stock_code"):
+                sc = str(item["stock_code"])
+                for suffix in (".HK", ".HKEX", ".SEHK"):
+                    if sc.upper().endswith(suffix):
+                        sc = sc[: -len(suffix)]
+                        break
+                sc = sc.lstrip("0")
+                if sc.isdigit():
+                    item["stock_code"] = sc.zfill(5)
         listings = list(grouped.values())
         try:
             beneficiary_companies = json.loads(company.beneficiary_companies or "[]")
@@ -474,15 +614,47 @@ class CompanyAnalysisService:
             "latest_info": company.latest_info,
             "ipo_stage": company.ipo_stage,
             "latest_info_updated_at": format_shanghai(company.latest_info_updated_at),
+            "expected_listing_date": str(company.expected_listing_date) if company.expected_listing_date else None,
+            "latest_progress": company.latest_progress,
+            "latest_progress_reason": company.latest_progress_reason,
             "beneficiary_companies": beneficiary_companies,
             "personal_note": watch.personal_note, "ai_model": company.ai_model,
             "ai_updated_at": format_shanghai(company.ai_updated_at),
         }
 
     def _get_fund_activity(self, listings):
+        """持仓基金数量、持股市值、占总市值比例与“基金分析·持仓股分析”口径一致：
+        仅统计每只基金最新报告期持仓（每基金去重），持股市值 = SUM(最新报告期 market_value_10k)/10000（亿元），
+        占总市值比例 = 持股市值 / 公司总市值（亿元）* 100。
+        """
         codes = {str(item.get("stock_code") or "").strip() for item in listings} - {""}
         if not codes:
-            return {"holdings": [], "adjustments": []}
+            return {"holdings": [], "adjustments": [], "fund_count": 0,
+                    "fund_holding_market_value": None, "holding_to_total_pct": None}
+
+        # 与 fund_service 相同的“每基金最新报告期”子查询，保证口径完全一致
+        latest_holding = self.db.query(
+            FundHolding.fund_id.label("fund_id"), func.max(FundHolding.report_period).label("period")
+        ).group_by(FundHolding.fund_id).subquery()
+        agg = self.db.query(
+            func.COALESCE(func.SUM(FundHolding.market_value_10k), 0).label("mv10k"),
+            func.COUNT(func.DISTINCT(FundHolding.fund_id)).label("fund_count"),
+        ).join(
+            latest_holding,
+            (FundHolding.fund_id == latest_holding.c.fund_id)
+            & (FundHolding.report_period == latest_holding.c.period),
+        ).filter(FundHolding.stock_code.in_(codes)).one()
+        fund_holding_market_value = float(agg.mv10k or 0) / 10000  # 万元 -> 亿元
+        fund_count = int(agg.fund_count or 0)
+        # 市值分母只统计“实际有基金持仓”的代码（持仓归属交易所的市值），
+        # 避免把无持仓的交易所市值纳入后稀释占比，与基金分析·持仓股分析逐代码口径一致。
+        holding_codes = {sc for sc, in self.db.query(FundHolding.stock_code).filter(
+            FundHolding.stock_code.in_(codes)).all()}
+        cap = self._company_total_market_cap(holding_codes) if holding_codes else None
+        holding_to_total_pct = (
+            round(fund_holding_market_value / float(cap) * 100, 4) if cap else None
+        )
+
         holding_rows = self.db.query(FundHolding, EquityFund).join(EquityFund, EquityFund.id == FundHolding.fund_id).filter(
             FundHolding.stock_code.in_(codes)
         ).order_by(FundHolding.report_period.desc(), FundHolding.updated_at.desc()).limit(50).all()
@@ -495,10 +667,33 @@ class CompanyAnalysisService:
         adjust_rows = self.db.query(FundAdjustment, EquityFund).join(EquityFund, EquityFund.id == FundAdjustment.fund_id).filter(
             FundAdjustment.stock_code.in_(codes), FundAdjustment.action != "unchanged"
         ).order_by(FundAdjustment.report_period.desc(), FundAdjustment.updated_at.desc()).limit(20).all()
-        return {"holdings": list(latest_by_fund.values()), "adjustments": [{
-            "fund_name": fund.fund_name, "fund_code": fund.fund_code, "report_period": row.report_period,
-            "action": row.action, "ratio_change": float(row.ratio_change) if row.ratio_change is not None else None,
-        } for row, fund in adjust_rows]}
+        return {
+            "holdings": list(latest_by_fund.values()),
+            "adjustments": [{
+                "fund_name": fund.fund_name, "fund_code": fund.fund_code, "report_period": row.report_period,
+                "action": row.action, "ratio_change": float(row.ratio_change) if row.ratio_change is not None else None,
+            } for row, fund in adjust_rows],
+            "fund_count": fund_count,
+            "fund_holding_market_value": round(fund_holding_market_value, 4),
+            "holding_to_total_pct": holding_to_total_pct,
+        }
+
+    def _company_total_market_cap(self, codes):
+        """与基金分析·持仓股分析同口径的公司总市值（亿元）：
+        优先 CompanyListing.current_market_cap，其次 Stock.total_market_cap；
+        同一公司在多个交易所挂牌时汇总（A+H 取两市市值之和）。
+        """
+        caps = {}
+        for code, cap, _updated in self.db.query(
+            CompanyListing.stock_code, CompanyListing.current_market_cap, CompanyListing.updated_at
+        ).filter(CompanyListing.stock_code.in_(codes)).all():
+            if code not in caps or (cap is not None and caps[code] is None):
+                caps[code] = cap
+        for stock in self.db.query(Stock).filter(Stock.stock_code.in_(codes)).all():
+            if caps.get(stock.stock_code) is None and stock.total_market_cap is not None:
+                caps[stock.stock_code] = stock.total_market_cap
+        total = sum(float(v) for v in caps.values() if v is not None)
+        return round(total, 4) if total else None
 
     def _get_high_risk_monitoring(self, company, listings):
         """按股票代码优先关联高风险记录，并把最近记录整理为风险字段补充内容。"""

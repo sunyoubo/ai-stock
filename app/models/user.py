@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Column, Integer, BigInteger, String, DateTime, Enum, ForeignKey, UniqueConstraint, Index
+from sqlalchemy import Column, Integer, BigInteger, String, Text, DateTime, Enum, ForeignKey, UniqueConstraint, Index
 from sqlalchemy.orm import relationship
 
 from app.models.base import Base, TimestampMixin
@@ -23,6 +23,7 @@ class User(Base, TimestampMixin):
     department = Column(String(200), nullable=True)
     status = Column(Enum("active", "disabled", name="user_status"), default="active", nullable=False)
     last_login_at = Column(DateTime, nullable=True)
+    admin_note = Column(Text, nullable=True)  # 管理员备注
 
     roles = relationship("UserRole", back_populates="user", lazy="joined", foreign_keys="[UserRole.user_id]")
 

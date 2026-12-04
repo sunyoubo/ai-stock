@@ -26,6 +26,7 @@ TASK_DEFINITIONS = {
     "evaluate_predictions": ("预测结果复盘", "每天更新个股和指数预测结果及结果分析，错误时结合AI预测理由分析原因", "每天 20:00"),
     "run_industry_analysis": ("行业价值分析", "生成申万行业及科技主题TOP3", "周一至周五 20:00"),
     "sync_equity_funds": ("基金分析更新", "同步股票型、指数型、场内及港股基金的最新公开持仓与调仓变化", "每天 08:00"),
+    "sync_market_top3": ("市场事件Top3", "AI联网分析当日对股市影响最大的Top3最新事件并写入市场事件，供今日一览展示", "每天 08:00"),
 }
 
 
@@ -123,6 +124,7 @@ def start_scheduler():
     from app.tasks.update_unlisted_companies import update_unlisted_companies
     from app.tasks.update_listed_companies import update_listed_companies_before_open
     from app.tasks.sync_funds import sync_equity_funds
+    from app.tasks.market_events import sync_market_top3
 
     _upsert_task_definitions()
     _add_job("sync_ipo", sync_ipo, CronTrigger(hour=8, minute=0, timezone=SHANGHAI_TZ))
@@ -135,6 +137,7 @@ def start_scheduler():
     _add_job("evaluate_predictions", evaluate_prediction_results, CronTrigger(hour=20, minute=0, timezone=SHANGHAI_TZ))
     _add_job("run_industry_analysis", run_industry_analysis, CronTrigger(hour=20, minute=0, day_of_week="mon-fri", timezone=SHANGHAI_TZ))
     _add_job("sync_equity_funds", sync_equity_funds, CronTrigger(hour=8, minute=0, timezone=SHANGHAI_TZ))
+    _add_job("sync_market_top3", sync_market_top3, CronTrigger(hour=8, minute=0, timezone=SHANGHAI_TZ))
     scheduler.start()
     _refresh_next_run_times()
     logger.info("Scheduler started with %s tasks.", len(TASK_DEFINITIONS))

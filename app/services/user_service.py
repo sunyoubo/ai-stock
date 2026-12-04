@@ -26,6 +26,7 @@ class UserService:
                     "roles": [ur.role.code for ur in u.roles],
                     "last_login_at": format_shanghai(u.last_login_at),
                     "created_at": format_shanghai(u.created_at),
+                    "admin_note": u.admin_note,
                 }
                 for u in users
             ]
@@ -75,6 +76,14 @@ class UserService:
         user.password_hash = hash_password("123456")
         self.db.commit()
         return {"detail": "密码已重置为 123456"}
+
+    def update_admin_note(self, user_id: int, note: Optional[str] = None) -> dict:
+        user = self.db.query(User).filter(User.id == user_id).first()
+        if not user:
+            return {"detail": "用户不存在"}
+        user.admin_note = (note or "").strip() or None
+        self.db.commit()
+        return {"detail": "备注已更新"}
 
     @staticmethod
     def _validate_password(password):

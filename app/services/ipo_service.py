@@ -23,6 +23,7 @@ class IPOService:
         page: int = 1,
         page_size: int = 20,
         user_id: int = None,
+        sort_by: Optional[str] = None,
     ) -> dict:
         query = self.db.query(IPOCompany).filter(or_(
             IPOCompany.status == "active", IPOCompany.manually_tracked.is_(True)
@@ -43,7 +44,11 @@ class IPOService:
                 UserPin.user_id == user_id, UserPin.item_type == "ipo",
                 func.cast(UserPin.item_key, BigInteger) == IPOCompany.id,
             ))
-        order_columns = [IPOCompany.latest_update_date.desc(), IPOCompany.id.desc()]
+        if sort_by == "planned_raise":
+            # 拟融资金额倒序：置顶优先 + 金额倒序（无金额排在最后）+ 更新时间/ID 兜底
+            order_columns = [IPOCompany.planned_raise.desc(), IPOCompany.latest_update_date.desc(), IPOCompany.id.desc()]
+        else:
+            order_columns = [IPOCompany.latest_update_date.desc(), IPOCompany.id.desc()]
         if user_id is not None:
             order_columns.insert(0, case((UserPin.id.isnot(None), 0), else_=1))
         ipos = (

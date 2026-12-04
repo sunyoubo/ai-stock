@@ -5,6 +5,8 @@ from functools import lru_cache
 class Settings(BaseSettings):
     # Database
     DATABASE_URL: str
+    # SQL statement logging (echo). Off by default: it generates ~1GB of logs per day.
+    SQL_ECHO: bool = False
 
     # JWT
     JWT_SECRET_KEY: str = "dev-secret-key-change-in-production"
@@ -26,7 +28,7 @@ class Settings(BaseSettings):
     # Logging
     LOG_DIR: str = "logs"
     LOG_MAX_BYTES: int = 100 * 1024 * 1024
-    LOG_RETENTION_DAYS: int = 30
+    LOG_RETENTION_DAYS: int = 3
 
     @property
     def is_sqlite(self) -> bool:

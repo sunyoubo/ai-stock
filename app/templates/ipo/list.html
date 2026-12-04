@@ -40,16 +40,16 @@
                 <tr>
                     <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">公司名称</th>
                     <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">最新消息</th>
+                    <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">上市板块</th>
+                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 cursor-pointer select-none hover:text-blue-600" @click="setSort('planned_raise')">拟融资金额<span x-show="sortBy==='planned_raise'" class="text-xs"> ↓</span></th>
+                    <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">阶段</th>
+                    <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">预计上市时间</th>
+                    <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">受理日期</th>
+                    <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">招股说明书</th>
                     <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">股票简称</th>
                     <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">行业</th>
                     <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">交易所</th>
-                    <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">上市板块</th>
-                    <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">预计上市时间</th>
-                    <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">受理日期</th>
                     <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">上会日期</th>
-                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">拟融资金额</th>
-                    <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">招股说明书</th>
-                    <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">阶段</th>
                     <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">保荐机构</th>
                     <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">更新日期</th>
                     <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">操作</th>
@@ -59,22 +59,22 @@
                 <template x-for="ipo in items" :key="ipo.id">
                     <tr class="hover:bg-gray-50 whitespace-nowrap">
                         <td class="px-4 py-3 text-sm font-medium text-gray-800"><span x-show="ipo.is_pinned" class="mr-1 text-amber-500" title="已置顶">★</span><span x-text="ipo.company_name"></span></td>
-                        <td class="px-4 py-3 min-w-[420px] max-w-[520px] whitespace-normal text-sm text-gray-600"><p class="leading-6" x-text="ipo.latest_news || '-'"></p><a x-show="ipo.latest_news_source_url" :href="ipo.latest_news_source_url" target="_blank" rel="noopener noreferrer" class="mt-1 inline-block text-xs text-blue-600 hover:underline">查看消息来源</a></td>
-                        <td class="px-4 py-3 text-center text-sm text-gray-600" x-text="ipo.stock_name || '-'"></td>
-                        <td class="px-4 py-3 text-center text-sm text-gray-600" x-text="ipo.industry || '-'"></td>
-                        <td class="px-4 py-3 text-center text-sm text-gray-600" x-text="ipo.exchange || '-'"></td>
+                        <td class="px-4 py-3 max-w-[240px]"><p class="truncate text-sm text-gray-600" x-text="ipo.latest_news || '-'" @mouseenter="showNewsTip($event, ipo)" @mouseleave="hideNewsTip()"></p></td>
                         <td class="px-4 py-3 text-center text-sm text-gray-600" x-text="ipo.listing_board || '-'"></td>
+                        <td class="px-4 py-3 text-right text-sm text-gray-600" x-text="ipo.planned_raise != null ? ipo.planned_raise.toFixed(2) + '亿元' : '-'"></td>
+                        <td class="px-4 py-3 text-center">
+                            <span class="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full" x-text="ipo.stage_label"></span>
+                        </td>
                         <td class="px-4 py-3 text-center text-sm text-gray-600" x-text="ipo.expected_listing_date || '-'"></td>
                         <td class="px-4 py-3 text-center text-sm text-gray-600" x-text="ipo.accepted_date || '-'"></td>
-                        <td class="px-4 py-3 text-center text-sm text-gray-600" x-text="ipo.meeting_date || '-'"></td>
-                        <td class="px-4 py-3 text-right text-sm text-gray-600" x-text="ipo.planned_raise != null ? ipo.planned_raise.toFixed(2) + '亿元' : '-'"></td>
                         <td class="px-4 py-3 text-center">
                             <a x-show="ipo.prospectus_url" :href="ipo.prospectus_url" target="_blank" rel="noopener noreferrer" class="text-sm text-blue-600 hover:text-blue-800">查看</a>
                             <span x-show="!ipo.prospectus_url" class="text-sm text-gray-400">-</span>
                         </td>
-                        <td class="px-4 py-3 text-center">
-                            <span class="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full" x-text="ipo.stage_label"></span>
-                        </td>
+                        <td class="px-4 py-3 text-center text-sm text-gray-600" x-text="ipo.stock_name || '-'"></td>
+                        <td class="px-4 py-3 text-center text-sm text-gray-600" x-text="ipo.industry || '-'"></td>
+                        <td class="px-4 py-3 text-center text-sm text-gray-600" x-text="ipo.exchange || '-'"></td>
+                        <td class="px-4 py-3 text-center text-sm text-gray-600" x-text="ipo.meeting_date || '-'"></td>
                         <td class="px-4 py-3 text-sm text-gray-600" x-text="ipo.sponsor || '-'"></td>
                         <td class="px-4 py-3 text-center text-sm text-gray-500" x-text="ipo.latest_update_date || '-'"></td>
                         <td class="px-4 py-3 text-center">
@@ -103,14 +103,22 @@
             </div>
         </div>
     </div>
+    <div x-show="newsTip.show" x-cloak :style="`position:fixed; z-index:60; max-width:380px; left:${newsTip.x}px; top:${newsTip.y}px`" class="rounded-lg border border-gray-200 bg-white p-3 shadow-xl">
+        <p class="text-sm leading-6 text-gray-700" x-text="newsTip.text"></p>
+        <a x-show="newsTip.url" :href="newsTip.url" target="_blank" rel="noopener noreferrer" class="mt-2 inline-block text-xs text-blue-600 hover:underline">查看消息来源</a>
+    </div>
     <div x-show="manualOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" @click.self="manualOpen=false"><div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl"><h3 class="text-lg font-semibold">手动添加 IPO 跟踪公司</h3><p class="mt-1 text-sm text-gray-500">添加时将调用 AI 联网查询当前上市情况，之后每日随 IPO 任务更新。</p><input x-model.trim="manualCompanyName" @keydown.enter="addManual()" maxlength="200" class="mt-4 w-full rounded-lg border px-3 py-2" placeholder="请输入公司法定名称"><div class="mt-5 flex justify-end gap-3"><button @click="manualOpen=false" class="rounded border px-4 py-2">取消</button><button @click="addManual()" :disabled="manualLoading" class="rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50" x-text="manualLoading?'联网查询中…':'查询并添加'"></button></div></div></div>
 </div>
 <script>
 function ipoListApp() {
     return {
-        items: [], total: 0, companyName: '', stage: '', exchange: '', listingBoard: '', exchanges: [], listingBoards: [],
+        items: [], total: 0, companyName: '', stage: '', exchange: '', listingBoard: '', exchanges: [], listingBoards: [], sortBy: '',
         page: 1, pageSize: 20, totalPages: 0, manualOpen: false, manualLoading: false, manualCompanyName: '',
+        newsTip: {show: false, x: 0, y: 0, text: '', url: ''},
+        showNewsTip(ev, ipo) { const r = ev.currentTarget.getBoundingClientRect(); this.newsTip = {show: true, x: r.left, y: r.bottom + 6, text: ipo.latest_news || '', url: ipo.latest_news_source_url || ''}; },
+        hideNewsTip() { this.newsTip.show = false; },
         applyFilters() { this.page = 1; this.loadData(); },
+        setSort(f) { this.sortBy = (this.sortBy === f) ? '' : f; this.page = 1; this.loadData(); },
         changePageSize() { this.page = 1; this.loadData(); },
         goToPage(target) {
             if (target < 1 || target > this.totalPages || target === this.page) return;
@@ -123,6 +131,7 @@ function ipoListApp() {
                 if (this.stage) url += `&stage=${this.stage}`;
                 if (this.exchange) url += `&exchange=${encodeURIComponent(this.exchange)}`;
                 if (this.listingBoard) url += `&listing_board=${encodeURIComponent(this.listingBoard)}`;
+                if (this.sortBy) url += `&sort_by=${this.sortBy}`;
                 const data = await apiGet(url);
                 if (data) {
                     this.items = data.items || []; this.total = data.total || 0;
@@ -133,7 +142,7 @@ function ipoListApp() {
             } catch (e) { console.error(e); }
         },
         async togglePin(ipo) { try { await apiPut(`/api/v1/ipo/${ipo.id}/pin`, {pinned: !ipo.is_pinned}); await this.loadData(); } catch(e) { showToast(e.message,'error'); } },
-        async addManual() { if(this.manualCompanyName.length<2){showToast('请输入完整公司名称','error');return;} this.manualLoading=true; try { await apiPost('/api/v1/ipo/manual',{company_name:this.manualCompanyName}); this.manualOpen=false; this.manualCompanyName=''; this.page=1; await this.loadData(); showToast('公司已添加并完成上市情况查询','success'); } catch(e) { showToast(e.message,'error'); } finally { this.manualLoading=false; } }
+        async addManual() { if(this.manualCompanyName.length<2){showToast('请输入完整公司名称','error');return;} this.manualLoading=true; try { await apiPost('/api/v1/ipo/manual',{company_name:this.manualCompanyName}); this.manualOpen=false; this.manualCompanyName=''; this.page=1; await this.loadData(); showToast('公司已添加，AI 正在后台查询上市情况，完成后可刷新查看','success'); } catch(e) { showToast(e.message,'error'); } finally { this.manualLoading=false; } },
     };
 }
 </script>

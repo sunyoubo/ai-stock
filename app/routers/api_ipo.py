@@ -26,6 +26,7 @@ def get_ipo_list(
     exchange: Optional[str] = Query(None),
     listing_board: Optional[str] = Query(None),
     company_name: Optional[str] = Query(None, max_length=200),
+    sort_by: Optional[str] = Query(None, pattern="^(planned_raise)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     user: dict = Depends(require_auth),
@@ -40,6 +41,7 @@ def get_ipo_list(
         page=page,
         page_size=page_size,
         user_id=user["id"],
+        sort_by=sort_by,
     )
 
 
@@ -76,6 +78,7 @@ def set_ipo_pin(ipo_id: int, payload: dict = Body(...), user: dict = Depends(req
 def analyze_ipo_beneficiaries(ipo_id: int, user: dict = Depends(require_auth), db: Session = Depends(get_db)):
     from app.services.ipo_beneficiary_ai_service import IPOBeneficiaryAIService
     try:
-        return IPOBeneficiaryAIService(db).analyze(ipo_id)
+        # 异步：立即返回 pending，联网分析在后台线程执行，前端不阻塞。
+        return IPOBeneficiaryAIService(db).analyze_async(ipo_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

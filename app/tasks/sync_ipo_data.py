@@ -9,6 +9,7 @@ from app.core.database import SessionLocal
 from app.data_sources.ipo_data import fetch_ipo_info
 from app.models.ipo import IPOCompany
 from app.models.user import UserPin
+from app.analysis.ipo_dedup import find_existing_ipo, normalize_ipo_name
 
 logger = logging.getLogger(__name__)
 
@@ -199,14 +200,24 @@ def sync_ipo():
 
         created_count = 0
         updated_count = 0
+        # 批次内去重：同一批数据里可能重复出现同一公司（首个尚未 commit，DB 查不到），
+        # 用归一化名称/代码在内存记录，避免同一批次内再次新建。
+        seen_keys = set()
         for _, row in df.iterrows():
             values = normalize_ipo_row(row)
             if not values:
                 continue
 
-            existing = db.query(IPOCompany).filter(
-                IPOCompany.company_name == values["company_name"]
-            ).first()
+            norm = normalize_ipo_name(values["company_name"])
+            code = values.get("stock_code")
+            key = ("code", code) if code else ("name", norm)
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+
+            existing = find_existing_ipo(
+                db, company_name=values["company_name"], stock_code=values.get("stock_code"),
+            )
             if not existing:
                 values["stage"] = values["stage"] or "pre_disclosure"
                 values["status"] = values["status"] or "active"

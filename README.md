@@ -117,7 +117,7 @@ FEISHU_REDIRECT_URI=https://stock.example.com/auth/feishu/callback
 - 登录页：<http://localhost:8000/login>
 - API 文档：<http://localhost:8000/docs>
 
-应用、Uvicorn 和定时任务日志默认写入 `logs/ai-stock.log`，在每天零点或达到 100MB 时轮转，仅保留最近 30 天的轮转日志。`logs/` 已被 Git 忽略，不应提交到仓库。生产环境可通过 `LOG_DIR`、`LOG_MAX_BYTES` 和 `LOG_RETENTION_DAYS` 调整。
+应用、Uvicorn 和定时任务日志默认写入 `logs/ai-stock.log`，在每天零点或达到 100MB 时轮转，仅保留最近 3 天的轮转日志。`logs/` 已被 Git 忽略，不应提交到仓库。生产环境可通过 `LOG_DIR`、`LOG_MAX_BYTES` 和 `LOG_RETENTION_DAYS` 调整。
 
 ### 手动启动
 

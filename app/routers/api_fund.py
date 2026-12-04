@@ -21,10 +21,11 @@ def get_funds(keyword: str = Query(None, max_length=200), market: str = Query(No
 @router.get("/fund-holdings/stocks")
 def get_fund_holding_stocks(company: str = Query(None, max_length=200), fund: str = Query(None, max_length=200),
                             latest_action: str = Query(None, pattern="^(increase|decrease|exit|new)$"),
+                            sort_by: str = Query("market_value", pattern="^(market_value|fund_count|latest)$"),
                             page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
                             user: dict = Depends(require_auth), db: Session = Depends(get_db)):
     try:
-        return FundService(db).get_stock_analysis(company, fund, latest_action, page, page_size, user["id"])
+        return FundService(db).get_stock_analysis(company, fund, latest_action, page, page_size, user["id"], sort_by)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

@@ -1,8 +1,13 @@
-<aside class="w-64 bg-gray-900 text-white flex-shrink-0 flex flex-col">
+<aside class="fixed md:static inset-y-0 left-0 z-40 w-64 bg-gray-900 text-white flex-shrink-0 flex flex-col transform transition-transform duration-200" :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full'">
     <div class="p-4 border-b border-gray-700">
-        <h1 class="text-lg font-bold">
-            <span class="text-blue-400">AI</span> 股市分析
-        </h1>
+        <div class="flex items-center justify-between">
+            <h1 class="text-lg font-bold">
+                <span class="text-blue-400">AI</span> 股市分析
+            </h1>
+            <button @click="sidebarOpen=false" class="text-gray-400 hover:text-white md:hidden" aria-label="关闭菜单">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+        </div>
         <p class="text-xs text-gray-400 mt-1">智能投资决策支持平台</p>
     </div>
     <nav class="flex-1 py-4 overflow-y-auto">
@@ -10,7 +15,7 @@
             <li>
                 <a href="/dashboard" class="flex items-center px-3 py-2 rounded-lg text-sm {% if request.url.path == '/dashboard' %}bg-gray-700 text-white{% else %}text-gray-300 hover:bg-gray-800 hover:text-white{% endif %}">
                     <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-4 0h4"/></svg>
-                    仪表盘
+                    今日一览
                 </a>
             </li>
             <li class="px-3 py-2 text-sm text-gray-300">
@@ -23,11 +28,15 @@
                     <a href="/prediction/indices" class="flex items-center px-2 py-1.5 rounded text-sm {% if request.url.path == '/prediction/indices' %}bg-gray-700 text-white{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}"><svg class="w-4 h-4 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 19V9m5 10V5m5 14v-7m4 7H3"/></svg>指数</a>
                 </div>
             </li>
-            <li>
-                <a href="/industry" class="flex items-center px-3 py-2 rounded-lg text-sm {% if '/industry' in request.url.path %}bg-gray-700 text-white{% else %}text-gray-300 hover:bg-gray-800 hover:text-white{% endif %}">
+            <li class="px-3 py-2 text-sm text-gray-300">
+                <div class="flex items-center font-medium">
                     <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
                     行业价值分析
-                </a>
+                </div>
+                <div class="ml-5 mt-2 space-y-1">
+                    <a href="/industry/themes" class="flex items-center px-2 py-1.5 rounded text-sm {% if request.url.path == '/industry/themes' %}bg-gray-700 text-white{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}"><svg class="w-4 h-4 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>科技/AI赛道</a>
+                    <a href="/industry/shenwan" class="flex items-center px-2 py-1.5 rounded text-sm {% if request.url.path == '/industry/shenwan' %}bg-gray-700 text-white{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}"><svg class="w-4 h-4 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>申万行业</a>
+                </div>
             </li>
             <li class="px-3 py-2 text-sm text-gray-300"><div class="flex items-center font-medium"><svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-2.21 0-4 .895-4 2s1.79 2 4 2 4 .895 4 2-1.79 2-4 2m0-8V6m0 10v2M5 4h14v16H5z"/></svg>基金分析</div><div class="ml-5 mt-2 space-y-1"><a href="/funds" class="flex items-center px-2 py-1.5 rounded text-sm {% if request.url.path == '/funds' %}bg-gray-700 text-white{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}"><svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>基金分析</a><a href="/funds/stocks" class="flex items-center px-2 py-1.5 rounded text-sm {% if request.url.path == '/funds/stocks' %}bg-gray-700 text-white{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}"><svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 19V9m5 10V5m5 14v-7m4 7H3"/></svg>持仓股分析</a></div></li>
             <li class="px-3 py-2 text-sm text-gray-300">
@@ -52,11 +61,16 @@
                     高风险监测
                 </a>
             </li>
-            <li>
-                <a href="/event" class="flex items-center px-3 py-2 rounded-lg text-sm {% if '/event' in request.url.path %}bg-gray-700 text-white{% else %}text-gray-300 hover:bg-gray-800 hover:text-white{% endif %}">
+            <li class="px-3 py-2 text-sm text-gray-300">
+                <div class="flex items-center font-medium">
                     <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                    历史事件分析
-                </a>
+                    事件分析
+                </div>
+                <div class="ml-5 mt-2 space-y-1">
+                    <a href="/event/cycle" class="flex items-center px-2 py-1.5 rounded text-sm {% if request.url.path == '/event/cycle' or request.url.path == '/event/create' %}bg-gray-700 text-white{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}"><svg class="w-4 h-4 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 8h10M7 12h10M7 16h6"/></svg>周期事件</a>
+                    <a href="/event/market" class="flex items-center px-2 py-1.5 rounded text-sm {% if request.url.path == '/event/market' %}bg-gray-700 text-white{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}"><svg class="w-4 h-4 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>市场事件</a>
+                    <a href="/trading-rules" class="flex items-center px-2 py-1.5 rounded text-sm {% if request.url.path == '/trading-rules' %}bg-gray-700 text-white{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}"><svg class="w-4 h-4 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>历史经验</a>
+                </div>
             </li>
         </ul>
 
@@ -77,6 +91,7 @@
                     </div>
                     <div class="ml-5 mt-2 space-y-1">
                         <a href="/admin/system/tasks" class="flex items-center px-2 py-1.5 rounded text-sm {% if request.url.path == '/admin/system/tasks' %}bg-gray-700 text-white{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}"><svg class="w-4 h-4 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>定时任务</a>
+                        <a href="/admin/task-plans" class="flex items-center px-2 py-1.5 rounded text-sm {% if request.url.path == '/admin/task-plans' %}bg-gray-700 text-white{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}"><svg class="w-4 h-4 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>任务计划</a>
                     </div>
                 </li>
                 <li class="px-3 py-2 text-sm text-gray-300">

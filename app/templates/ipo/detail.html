@@ -70,7 +70,8 @@ function ipoDetailApp(ipoId) {
                 if (data) { this.ipo = data.ipo || {}; this.beneficiaries = data.beneficiaries || []; }
             } catch (e) { console.error(e); }
         },
-        async aiAnalyze() { this.aiLoading=true; try { const data=await apiPost(`/api/v1/ipo/${ipoId}/beneficiaries/ai-analyze`,{}); this.beneficiaries=data?.beneficiaries||[]; showToast('AI TOP3 已更新','success'); } catch(e) { showToast(e.message,'error'); } finally { this.aiLoading=false; } }
+        async aiAnalyze() { this.aiLoading=true; try { const res=await apiPost(`/api/v1/ipo/${ipoId}/beneficiaries/ai-analyze`,{}); if(res?.status==='pending'){ showToast('AI 受益 TOP3 分析已在后台启动，完成后自动刷新','success'); this._pollBeneficiaries(); } else { this.beneficiaries=res?.beneficiaries||[]; showToast('AI TOP3 已更新','success'); } } catch(e) { showToast(e.message,'error'); } finally { this.aiLoading=false; } },
+        async _pollBeneficiaries(){ try { for(let i=0;i<120;i++){ await new Promise(r=>setTimeout(r,3000)); const d=await apiGet(`/api/v1/ipo/${ipoId}`); if(d){ this.ipo=d.ipo||{}; const b=d.beneficiaries||[]; if(b && b.length){ this.beneficiaries=b; showToast('AI 受益 TOP3 分析完成','success'); return; } } } showToast('后台联网分析耗时较长，若已完成请刷新页面查看','info'); } catch(e){ } },
     };
 }
 </script>

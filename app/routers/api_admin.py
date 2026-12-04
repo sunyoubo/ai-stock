@@ -69,6 +69,12 @@ def reset_user_password(user_id: int, user: dict = Depends(require_auth), db: Se
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.put("/admin/users/{user_id}/note")
+def update_user_note(user_id: int, data: dict = Body(...), user: dict = Depends(require_auth), db: Session = Depends(get_db)):
+    _require_admin(user)
+    return UserService(db).update_admin_note(user_id, data.get("note"))
+
+
 @router.get("/admin/system-config/ai")
 @router.get("/admin/ai/config")
 def get_ai_config(user: dict = Depends(require_auth), db: Session = Depends(get_db)):

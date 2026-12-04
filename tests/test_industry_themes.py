@@ -121,3 +121,67 @@ def test_industry_ai_analysis_requires_web_search_and_is_idempotent(tmp_path, mo
     finally:
         db.close()
         engine.dispose()
+
+
+def test_industry_ai_analysis_run_async_returns_pending_and_guards_duplicates(tmp_path, monkeypatch):
+    """run_async 立即返回 pending 且后台写入结果；同一行业重复触发被拦截。"""
+    import app.services.industry_ai_service as ias_module
+    engine = create_engine(f"sqlite:///{tmp_path / 'industry-async.db'}")
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    db.add(Industry(code="THEME_ROBOTICS", name="机器人", level=2))
+    db.commit()
+
+    monkeypatch.setattr(
+        "app.services.industry_ai_service.SystemConfigService.get_ai_config",
+        lambda self, reveal_secret=False: {
+            "base_url": "https://api.deepseek.example", "model": "deepseek-v4-flash", "api_key": "***"
+        },
+    )
+    companies = [{
+        "rank": rank, "company_name": f"公司{rank}", "stock_code": f"00000{rank}", "exchange": "深交所",
+        "selection_reason": "测试理由", "sources": [f"https://example.com/{rank}"],
+        "beneficiary_top3": [
+            {"company_name": f"受益{i}", "stock_code": f"6000{i:02d}", "reason": "传导", "source_url": "https://example.com/x"}
+            for i in range(1, 4)
+        ],
+    } for rank in range(1, 6)]
+    class AsyncResponse:
+        def raise_for_status(self): return None
+        def json(self):
+            return {"output": [
+                {"type": "web_search_call", "status": "completed"},
+                {"type": "message", "content": [{"type": "output_text", "text": __import__("json").dumps({"companies": companies})}]},
+            ]}
+    monkeypatch.setattr("app.services.industry_ai_service.httpx.post", lambda *a, **k: AsyncResponse())
+
+    # 让后台线程同步执行，保证确定性，且会话绑定临时 SQLite 引擎。
+    class _SyncThread:
+        def __init__(self, target=None, args=(), kwargs=None, **kw):
+            self._t, self._a, self._k = target, args, (kwargs or {})
+        def start(self):
+            self._t(*self._a, **self._k)
+    monkeypatch.setattr("app.services.industry_ai_service.threading.Thread", _SyncThread)
+
+    try:
+        pending = IndustryAIService(db).run_async("THEME_ROBOTICS")
+        assert pending == {"status": "pending", "industry_code": "THEME_ROBOTICS"}
+        assert db.query(IndustryAIAnalysis).count() == 5
+        db.expire_all()
+        latest = IndustryAIService(db).get_latest("THEME_ROBOTICS")
+        assert len(latest["items"]) == 5
+
+        # 后台已结束（同步桩），再次触发可正常进行；但若仍在分析中则被拦截。
+        ias_module._ANALYSIS_RUNNING.add("THEME_ROBOTICS")
+        import pytest as _pytest
+        with _pytest.raises(ValueError, match="正在后台分析"):
+            IndustryAIService(db).run_async("THEME_ROBOTICS")
+        ias_module._ANALYSIS_RUNNING.discard("THEME_ROBOTICS")
+
+        # 不存在的行业不进入后台。
+        with _pytest.raises(ValueError, match="行业不存在"):
+            IndustryAIService(db).run_async("THEME_NOT_EXIST")
+    finally:
+        ias_module._ANALYSIS_RUNNING.discard("THEME_ROBOTICS")
+        db.close()
+        engine.dispose()

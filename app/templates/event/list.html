@@ -1,72 +1,276 @@
-{% extends "base.html" %}
-{% block title %}历史事件分析 - AI股市分析{% endblock %}
-{% block content %}
-<div x-data="eventListApp()" x-init="loadData()">
+{% extends "base.html" %}{% block title %}事件分析 - AI股市分析{% endblock %}{% block content %}
+<div x-data="eventListApp('{{ event_type|default('cycle') }}')" x-init="init()">
     <div class="flex items-center justify-between mb-6">
         <div>
-            <h1 class="text-2xl font-bold text-gray-800">历史事件影响分析</h1>
-            <p class="text-sm text-gray-500 mt-1">记录重大事件对股市的影响，为类似事件提供历史参考</p>
+            <h1 class="text-2xl font-bold text-gray-800" x-text="event_type==='market' ? '市场事件' : '周期事件'"></h1>
+            <p class="text-sm text-gray-500 mt-1" x-text="event_type==='market' ? 'AI 联网分析的最新重大事件及其对行业/公司/市场方向的影响' : '周期性/历史事件及其对市场、行业、公司的影响，为投资决策提供参考'"></p>
         </div>
-        <a href="/event/create" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm">+ 录入事件</a>
+        <template x-if="event_type==='market'">
+            <button @click="openCreateMarket()" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm">+ 新建市场事件</button>
+        </template>
+        <template x-if="event_type==='cycle'">
+            <a href="/event/create" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm">+ 录入周期事件</a>
+        </template>
     </div>
 
+    <!-- 子目录导航：周期事件 / 市场事件 -->
+    <div class="flex gap-2 mb-6">
+        <a href="/event/cycle" :class="event_type==='cycle' ? 'bg-gray-900 text-white' : 'bg-white text-gray-600 border hover:bg-gray-50'" class="px-4 py-2 rounded-lg text-sm font-medium transition">周期事件</a>
+        <a href="/event/market" :class="event_type==='market' ? 'bg-gray-900 text-white' : 'bg-white text-gray-600 border hover:bg-gray-50'" class="px-4 py-2 rounded-lg text-sm font-medium transition">市场事件</a>
+    </div>
+
+    <!-- 搜索栏 -->
     <div class="bg-white rounded-lg shadow-sm border p-4 mb-6 flex flex-wrap items-center gap-4">
-        <select x-model="category" @change="loadData()" class="text-sm border rounded-lg px-3 py-1.5">
-            <option value="">全部类别</option>
-            <option value="macro_economy">宏观经济</option>
-            <option value="international">国际事件</option>
-            <option value="domestic_policy">国内政策</option>
-            <option value="market">市场事件</option>
-        </select>
-        <input type="text" x-model="keyword" @keyup.enter="loadData()" placeholder="搜索关键词..." class="text-sm border rounded-lg px-3 py-1.5 w-48">
-        <button @click="loadData()" class="text-sm bg-gray-100 px-3 py-1.5 rounded-lg hover:bg-gray-200">搜索</button>
-        <span class="ml-auto text-sm text-gray-500">共 <span class="font-bold" x-text="total"></span> 个事件</span>
+        <input type="text" x-model="keyword" @keyup.enter="page=1;loadData()" placeholder="搜索标题/关键词..." class="text-sm border rounded-lg px-3 py-1.5 w-56">
+        <button @click="page=1;loadData()" class="text-sm bg-gray-100 px-3 py-1.5 rounded-lg hover:bg-gray-200">搜索</button>
+        <span class="ml-auto text-sm text-gray-500">共 <span class="font-bold" x-text="total"></span> 条</span>
     </div>
 
-    <div class="space-y-4">
-        <template x-for="e in items" :key="e.id">
-            <a :href="'/event/' + e.id" class="bg-white rounded-lg shadow-sm border p-5 block hover:shadow-md transition-shadow">
-                <div class="flex items-start justify-between">
-                    <div class="flex-1">
-                        <div class="flex items-center space-x-2 mb-2">
-                            <span class="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700" x-text="e.category_label"></span>
-                            <span class="text-xs text-gray-400" x-text="e.event_date"></span>
-                            <template x-if="e.sub_category">
-                                <span class="text-xs text-gray-400" x-text="e.sub_category"></span>
-                            </template>
-                        </div>
-                        <h3 class="text-base font-semibold text-gray-800 mb-1" x-text="e.title"></h3>
-                        <p class="text-sm text-gray-500 line-clamp-2" x-text="e.description"></p>
-                        <template x-if="e.keywords">
-                            <div class="flex flex-wrap gap-1 mt-2">
-                                <template x-for="kw in e.keywords.split(',')" :key="kw">
-                                    <span class="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded" x-text="kw.trim()"></span>
-                                </template>
-                            </div>
+    <!-- ========== 周期事件 ========== -->
+    <template x-if="event_type==='cycle'">
+        <div class="bg-white rounded-lg shadow-sm border overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="min-w-[1600px] w-full text-sm">
+                    <thead class="bg-gray-50 border-b">
+                        <tr>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 min-w-[220px]">事件标题</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">事件类型</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">时间 / 周期</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 min-w-[240px]">事件详情</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 min-w-[220px]">利好行业与公司</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 min-w-[180px]">利空行业与公司</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 min-w-[220px]">具体影响</th>
+                            <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                        <template x-for="e in items" :key="e.id">
+                            <tr class="align-top hover:bg-gray-50">
+                                <td class="px-4 py-3">
+                                    <a :href="'/event/' + e.id" class="font-medium text-gray-800 hover:text-blue-600 hover:underline" x-text="e.title"></a>
+                                    <template x-if="e.sub_category"><div class="text-xs text-gray-400 mt-0.5" x-text="e.sub_category"></div></template>
+                                </td>
+                                <td class="px-4 py-3">
+                                    <span class="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 whitespace-nowrap" x-text="e.category_label"></span>
+                                </td>
+                                <td class="px-4 py-3 text-xs text-gray-600 whitespace-nowrap">
+                                    <div x-text="e.event_date"></div>
+                                    <template x-if="e.impact_duration_days"><div class="text-gray-400 mt-0.5">影响约 <b class="text-gray-600" x-text="e.impact_duration_days"></b> 天</div></template>
+                                </td>
+                                <td class="px-4 py-3">
+                                    <div class="relative max-h-24 overflow-hidden hover:cursor-pointer" @mouseenter="showHoverBox($event,'事件详情 · '+e.title, esc(e.description))" @mouseleave="scheduleHide()" @click="showHoverBox($event,'事件详情 · '+e.title, esc(e.description))">
+                                        <p class="text-xs text-gray-600 leading-5 whitespace-pre-line" x-text="e.description"></p>
+                                        <div class="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-white to-transparent"></div>
+                                    </div>
+                                </td>
+                                <td class="px-4 py-3">
+                                    <div class="relative max-h-24 overflow-hidden hover:cursor-pointer" @mouseenter="showHoverBox($event,'利好行业与公司', goodHtml(e))" @mouseleave="scheduleHide()" @click="showHoverBox($event,'利好行业与公司', goodHtml(e))">
+                                        <div class="flex flex-wrap gap-1">
+                                            <template x-for="ind in (e.good_industries||[])" :key="ind"><span class="text-xs bg-orange-50 text-orange-700 px-1.5 py-0.5 rounded" x-text="ind"></span></template>
+                                            <template x-for="c in (e.good_companies||[])" :key="'g'+c.name"><span class="text-xs bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded" x-text="c.name"></span></template>
+                                        </div>
+                                        <div x-show="!(e.good_industries||[]).length && !(e.good_companies||[]).length" class="text-xs text-gray-300">-</div>
+                                        <div class="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-white to-transparent" x-show="(e.good_industries||[]).length + (e.good_companies||[]).length > 4"></div>
+                                    </div>
+                                </td>
+                                <td class="px-4 py-3">
+                                    <div class="relative max-h-24 overflow-hidden hover:cursor-pointer" @mouseenter="showHoverBox($event,'利空行业与公司', badHtml(e))" @mouseleave="scheduleHide()" @click="showHoverBox($event,'利空行业与公司', badHtml(e))">
+                                        <div class="flex flex-wrap gap-1">
+                                            <template x-for="c in (e.bad_companies||[])" :key="'b'+c.name"><span class="text-xs bg-purple-50 text-purple-700 px-1.5 py-0.5 rounded" x-text="c.name"></span></template>
+                                        </div>
+                                        <div x-show="!(e.bad_companies||[]).length" class="text-xs text-gray-300">-</div>
+                                    </div>
+                                </td>
+                                <td class="px-4 py-3">
+                                    <div class="relative max-h-24 overflow-hidden hover:cursor-pointer" @mouseenter="showHoverBox($event,'具体影响', esc(e.specific_impact))" @mouseleave="scheduleHide()" @click="showHoverBox($event,'具体影响', esc(e.specific_impact))">
+                                        <p class="text-xs text-gray-600 leading-5" x-text="e.specific_impact || '-'"></p>
+                                        <div class="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-white to-transparent" x-show="e.specific_impact"></div>
+                                    </div>
+                                </td>
+                                <td class="px-4 py-3 text-center whitespace-nowrap">
+                                    <button @click="aiUpdate(e)" :disabled="aiLoading===e.id" class="text-xs px-2.5 py-1 rounded bg-blue-50 text-blue-600 hover:bg-blue-100 disabled:opacity-50" x-text="aiLoading===e.id ? '分析中...' : 'AI 更新'"></button>
+                                    <a :href="'/event/' + e.id" class="ml-1 text-xs px-2.5 py-1 rounded text-gray-500 hover:bg-gray-100 inline-block">详情</a>
+                                </td>
+                            </tr>
                         </template>
-                    </div>
-                    <svg class="w-5 h-5 text-gray-400 ml-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                        <template x-if="items.length === 0">
+                            <tr><td colspan="8" class="py-12 text-center text-gray-400">暂无周期事件记录</td></tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+            <div x-show="renderPagination" class="flex items-center justify-between border-t p-3">
+                <span class="text-sm text-gray-500" x-text="`第 ${page}/${pageTotal} 页 · 每页 ${pageSize} 条`"></span>
+                <div>
+                    <button @click="go(page-1)" :disabled="page<=1" class="rounded border px-3 py-1 text-sm disabled:opacity-40">上一页</button>
+                    <button @click="go(page+1)" :disabled="page>=pageTotal" class="ml-2 rounded border px-3 py-1 text-sm disabled:opacity-40">下一页</button>
                 </div>
-            </a>
-        </template>
-        <template x-if="items.length === 0">
-            <div class="bg-white rounded-lg shadow-sm border p-8 text-center text-gray-400">暂无历史事件记录</div>
-        </template>
+            </div>
+        </div>
+    </template>
+
+    <!-- ========== 市场事件 ========== -->
+    <template x-if="event_type==='market'">
+        <div class="bg-white rounded-lg shadow-sm border overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="min-w-[1400px] w-full text-sm">
+                    <thead class="bg-gray-50 border-b">
+                        <tr>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 min-w-[220px]">事件标题</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">发生时间</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">市场方向</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 min-w-[240px]">事件详情</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 min-w-[260px]">影响行业</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 min-w-[260px]">影响公司（利好/利空）</th>
+                            <th class="px-4 py-3 text-center text-xs font-medium text-gray-500">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                        <template x-for="e in items" :key="'m'+e.id">
+                            <tr class="align-top hover:bg-gray-50">
+                                <td class="px-4 py-3">
+                                    <a :href="'/event/' + e.id" class="font-medium text-gray-800 hover:text-blue-600 hover:underline" x-text="e.title"></a>
+                                </td>
+                                <td class="px-4 py-3 text-xs text-gray-600 whitespace-nowrap" x-text="e.event_date"></td>
+                                <td class="px-4 py-3">
+                                    <span class="text-xs px-2 py-0.5 rounded-full whitespace-nowrap"
+                                        :class="e.market_direction==='正向' ? 'bg-red-100 text-red-700' : (e.market_direction==='负向' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500')"
+                                        x-text="e.market_direction ? (e.market_direction==='正向' ? '正向 ▲' : e.market_direction==='负向' ? '负向 ▼' : e.market_direction) : '待分析'"></span>
+                                </td>
+                                <td class="px-4 py-3">
+                                    <div class="relative max-h-24 overflow-hidden hover:cursor-pointer" @mouseenter="showHoverBox($event,'事件详情 · '+e.title, esc(e.description))" @mouseleave="scheduleHide()" @click="showHoverBox($event,'事件详情 · '+e.title, esc(e.description))">
+                                        <p class="text-xs text-gray-600 leading-5 whitespace-pre-line" x-text="e.description"></p>
+                                        <div class="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-white to-transparent"></div>
+                                    </div>
+                                </td>
+                                <td class="px-4 py-3">
+                                    <div class="flex flex-wrap gap-1">
+                                        <template x-for="ind in (e.affected_industries||[])" :key="'i'+ind"><span class="text-xs bg-orange-50 text-orange-700 px-1.5 py-0.5 rounded" x-text="ind"></span></template>
+                                        <span x-show="!(e.affected_industries||[]).length" class="text-xs text-gray-300">-</span>
+                                    </div>
+                                </td>
+                                <td class="px-4 py-3">
+                                    <div class="flex flex-wrap gap-1">
+                                        <template x-for="c in (e.good_companies||[])" :key="'mc'+c.name"><span class="text-xs bg-red-50 text-red-700 px-1.5 py-0.5 rounded" x-text="'↑ '+c.name"></span></template>
+                                        <template x-for="c in (e.bad_companies||[])" :key="'mb'+c.name"><span class="text-xs bg-green-50 text-green-700 px-1.5 py-0.5 rounded" x-text="'↓ '+c.name"></span></template>
+                                        <span x-show="!(e.good_companies||[]).length && !(e.bad_companies||[]).length" class="text-xs text-gray-300">-</span>
+                                    </div>
+                                </td>
+                                <td class="px-4 py-3 text-center whitespace-nowrap">
+                                    <button @click="aiUpdate(e)" :disabled="aiLoading===e.id" class="text-xs px-2.5 py-1 rounded bg-blue-50 text-blue-600 hover:bg-blue-100 disabled:opacity-50" x-text="aiLoading===e.id ? '分析中...' : 'AI 更新'"></button>
+                                    <a :href="'/event/' + e.id" class="ml-1 text-xs px-2.5 py-1 rounded text-gray-500 hover:bg-gray-100 inline-block">详情</a>
+                                </td>
+                            </tr>
+                        </template>
+                        <template x-if="items.length === 0">
+                            <tr><td colspan="7" class="py-12 text-center text-gray-400">暂无市场事件，点击右上角"新建市场事件"录入</td></tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+            <div x-show="renderPagination" class="flex items-center justify-between border-t p-3">
+                <span class="text-sm text-gray-500" x-text="`第 ${page}/${pageTotal} 页 · 每页 ${pageSize} 条`"></span>
+                <div>
+                    <button @click="go(page-1)" :disabled="page<=1" class="rounded border px-3 py-1 text-sm disabled:opacity-40">上一页</button>
+                    <button @click="go(page+1)" :disabled="page>=pageTotal" class="ml-2 rounded border px-3 py-1 text-sm disabled:opacity-40">下一页</button>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- 手机端遮罩 -->
+    <div x-show="hover.show" x-cloak @click="hideHover()" class="fixed inset-0 z-[55] bg-black/20 md:hidden"></div>
+    <!-- 悬浮窗 -->
+    <div x-show="hover.show" x-cloak class="fixed z-[60] w-[420px] max-h-[420px] overflow-hidden bg-white rounded-xl shadow-2xl border border-gray-200" :style="`left:${hover.x}px;top:${hover.y}px`" @mouseenter="hover._hold=true" @mouseleave="hover._hold=false;hideHover()">
+        <div class="px-4 py-2 bg-gray-50 border-b text-sm font-medium text-gray-700 flex items-center justify-between"><span class="pr-3" x-text="hover.title"></span><button @click="hideHover()" class="text-gray-400 hover:text-gray-600">✕</button></div>
+        <div class="px-4 py-3 text-sm text-gray-700 overflow-y-auto max-h-[360px]" x-html="hover.html"></div>
+    </div>
+
+    <!-- 新建市场事件弹窗 -->
+    <div x-show="createModal.show" x-cloak @click.self="createModal.show=false" class="fixed inset-0 z-[70] bg-black/40 flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-xl w-full max-w-lg p-6">
+            <h3 class="text-lg font-semibold text-gray-800 mb-1">新建市场事件</h3>
+            <p class="text-xs text-gray-400 mb-4">输入标题或描述，AI 将补全发生时间、影响的行业/公司及市场方向（正向/负向）。</p>
+            <label class="text-sm text-gray-600 block mb-1">事件标题 <span class="text-red-500">*</span></label>
+            <input type="text" x-model="createModal.title" placeholder="例如：英伟达宣布建设 AI 基站" class="w-full text-sm border rounded-lg px-3 py-2 mb-3">
+            <label class="text-sm text-gray-600 block mb-1">事件详情（可选）</label>
+            <textarea x-model="createModal.description" rows="3" placeholder="补充说明（可选），留空则由 AI 联网补全" class="w-full text-sm border rounded-lg px-3 py-2 mb-4"></textarea>
+            <div class="flex justify-end gap-2">
+                <button @click="createModal.show=false" class="px-4 py-2 text-sm text-gray-500 hover:bg-gray-100 rounded-lg">取消</button>
+                <button @click="submitMarketEvent()" :disabled="createModal.submitting" class="px-4 py-2 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50" x-text="createModal.submitting ? 'AI 分析中...' : '提交并 AI 分析'"></button>
+            </div>
+            <p x-show="createModal.error" class="mt-3 text-xs text-red-500" x-text="createModal.error"></p>
+        </div>
     </div>
 </div>
 <script>
-function eventListApp() {
+function eventListApp(et) {
     return {
-        items: [], total: 0, category: '', keyword: '',
+        event_type: (et==='market') ? 'market' : 'cycle', items: [], total: 0, page: 1, pageSize: 20, pageTotal: 1, keyword: '', aiLoading: null,
+        renderPagination: false, hover: {show:false, title:'', html:'', x:0, y:0},
+        createModal: {show:false, title:'', description:'', submitting:false, error:''},
+        init(){ this.loadData(); },
+        esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;'); },
+        chip(t, cls){ return `<span class="text-xs px-2 py-0.5 rounded ${cls} mr-1 mb-1 inline-block">${this.esc(t)}</span>`; },
+        goodHtml(e){
+            const h=[];
+            (e.good_industries||[]).forEach(i=>h.push(this.chip(i,'bg-orange-50 text-orange-700')));
+            (e.good_companies||[]).forEach(c=>h.push(this.chip(c.name+(c.symbol?`(${c.symbol})`:''),'bg-blue-50 text-blue-700')));
+            return h.join('') || '<span class="text-gray-400">无</span>';
+        },
+        badHtml(e){
+            const h=[];
+            (e.bad_companies||[]).forEach(c=>h.push(this.chip(c.name+(c.symbol?`(${c.symbol})`:''),'bg-purple-50 text-purple-700')));
+            return h.join('') || '<span class="text-gray-400">无</span>';
+        },
         async loadData() {
             try {
-                let url = `/api/v1/events?page=1&page_size=50`;
-                if (this.category) url += `&category=${this.category}`;
+                let url = `/api/v1/events?type=${this.event_type}&page=${this.page}&page_size=${this.pageSize}`;
                 if (this.keyword) url += `&keyword=${encodeURIComponent(this.keyword)}`;
                 const data = await apiGet(url);
-                if (data) { this.items = data.items || []; this.total = data.total || 0; }
+                if (data) { this.items = data.items || []; this.total = data.total || 0; this.pageTotal = data.total_pages || 1; this.renderPagination = true; }
             } catch (e) { console.error(e); }
-        }
+        },
+        go(p){ if(p<1||p>this.pageTotal)return; this.page=p; this.loadData(); },
+        async aiUpdate(e) {
+            this.aiLoading = e.id;
+            try {
+                const res=await apiPost(`/api/v1/events/${e.id}/ai-analyze`, {}, {});
+                showToast(res?.ai_pending?'AI 分析已在后台启动，完成后可刷新查看':'AI 已更新影响分析', 'success');
+                await this.loadData();
+                if(res?.ai_pending){ setTimeout(async()=>{try{await this.loadData();}catch(err){}}, 8000); }
+            } catch (err) { showToast('AI 更新失败: ' + (err.message || ''), 'error'); }
+            finally { this.aiLoading = null; }
+        },
+        openCreateMarket(){ this.createModal = {show:true, title:'', description:'', submitting:false, error:''}; },
+        async submitMarketEvent(){
+            const title = (this.createModal.title||'').trim();
+            if (!title) { this.createModal.error = '请填写事件标题'; return; }
+            if (this.createModal.submitting) return;
+            this.createModal.submitting = true; this.createModal.error = '';
+            try {
+                const res = await apiPost('/api/v1/events/market', {title, description: this.createModal.description||null}, {});
+                showToast(res?.ai_pending ? '市场事件已记录，AI 正在后台补全影响分析' : '市场事件已记录并完成 AI 分析', 'success');
+                this.createModal.show = false;
+                this.page = 1;
+                await this.loadData();
+                if(res?.ai_pending){ setTimeout(async()=>{try{await this.loadData();}catch(err){}}, 8000); }
+            } catch (err) { this.createModal.error = '记录失败: ' + (err.message || '未知错误'); }
+            finally { this.createModal.submitting = false; }
+        },
+        showHoverBox(e, title, html) {
+            const raw = String(html||'').trim(); if (!raw) return;
+            if (this._hideTimer) { clearTimeout(this._hideTimer); this._hideTimer = null; }
+            const holder = e.currentTarget.getBoundingClientRect();
+            const bw = 420, bh = 420;
+            let x = holder.left + Math.min(260, holder.width) + 12, y = holder.top;
+            if (x + bw > window.innerWidth - 10) x = holder.left - bw - 10;
+            x = Math.max(10, Math.min(x, window.innerWidth - bw - 10));
+            y = Math.max(10, Math.min(y, Math.max(10, window.innerHeight - bh)));
+            this.hover = {show: true, title, html, x, y, _hold: false};
+        },
+        scheduleHide() { if (this._hideTimer) clearTimeout(this._hideTimer); this._hideTimer = setTimeout(()=>{ if(!this.hover._hold) this.hover.show=false; }, 160); },
+        hideHover() { if (this._hideTimer) clearTimeout(this._hideTimer); this.hover.show=false; this.hover._hold=false; }
     };
 }
 </script>

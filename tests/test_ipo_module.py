@@ -20,6 +20,16 @@ from app.tasks import sync_ipo_data
 from app.tasks.sync_ipo_data import normalize_ipo_row
 
 
+def _sync_threads(monkeypatch):
+    """把后台 AI 线程替换为同步执行，保证测试确定性且不落真实库。"""
+    class _SyncThread:
+        def __init__(self, target=None, args=(), kwargs=None, **kw):
+            self._target, self._args, self._kwargs = target, args, kwargs or {}
+        def start(self):
+            self._target(*self._args, **self._kwargs)
+    monkeypatch.setattr("app.services.ipo_tracking_ai_service.threading.Thread", _SyncThread)
+
+
 @pytest.fixture()
 def db(tmp_path):
     engine = create_engine(
@@ -196,10 +206,13 @@ def test_manual_ipo_add_queries_and_persists_latest_news(db, monkeypatch):
                 })}]},
             ]}
     monkeypatch.setattr("app.services.ipo_tracking_ai_service.httpx.post", lambda *args, **kwargs: Response())
+    _sync_threads(monkeypatch)
     row = IPOTrackingAIService(db).add_manual("手动跟踪科技股份有限公司")
     assert row.manually_tracked is True
-    assert row.stage == "inquiry"
-    assert row.latest_news.startswith("2026-08-09")
+    db.expire_all()
+    saved = db.query(IPOCompany).filter_by(company_name="手动跟踪科技股份有限公司").one()
+    assert saved.stage == "inquiry"
+    assert saved.latest_news.startswith("2026-08-09")
     assert IPOService(db).get_ipo_list(company_name="手动跟踪")["items"][0]["latest_news_source_url"] == "https://example.com/news"
 
 
@@ -248,3 +261,20 @@ def test_migrate_ipo_fields_adds_detail_columns_to_old_table(tmp_path):
     columns = {column["name"] for column in inspect(engine).get_columns("ipo_companies")}
     assert {"stock_name", "accepted_date", "meeting_date", "prospectus_url"}.issubset(columns)
     engine.dispose()
+
+
+def test_ipo_sort_by_planned_raise_pins_first(db):
+    # IPO：按拟融资金额倒序，置顶始终最前；无 sort_by 时保持默认时间排序
+    for name, amt, latest in [("甲", 10.0, "2026-08-01"), ("乙", 50.0, "2026-08-03"), ("丙", 5.0, "2026-08-02")]:
+        db.add(IPOCompany(company_name=name, planned_raise=amt, status="active",
+                          stage="accepted", latest_update_date=date.fromisoformat(latest)))
+    db.flush()
+    cj = db.query(IPOCompany).filter_by(company_name="丙").first()
+    db.add(UserPin(user_id=9, item_type="ipo", item_key=str(cj.id)))
+    db.commit()
+    # 按拟融资金额倒序：置顶丙(5)最前，其余乙(50) > 甲(10)
+    r = IPOService(db).get_ipo_list(page=1, page_size=10, user_id=9, sort_by="planned_raise")
+    assert [x["company_name"] for x in r["items"]] == ["丙", "乙", "甲"]
+    # 默认（无 sort_by）：置顶丙(8-02) 最前，其余按最新更新倒序 乙(8-03) > 甲(8-01)
+    r2 = IPOService(db).get_ipo_list(page=1, page_size=10, user_id=9)
+    assert [x["company_name"] for x in r2["items"]] == ["丙", "乙", "甲"]

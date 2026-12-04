@@ -2,9 +2,12 @@
 {% block title %}事件详情 - AI股市分析{% endblock %}
 {% block content %}
 <div x-data="eventDetailApp({{ event_id }})" x-init="loadData()">
-    <div class="mb-6">
-        <a href="/event" class="text-sm text-blue-600 hover:text-blue-800">&larr; 返回事件列表</a>
-        <h1 class="text-2xl font-bold text-gray-800 mt-2" x-text="event.title || '事件详情'"></h1>
+    <div class="mb-6 flex items-start justify-between">
+        <div>
+            <a href="/event" class="text-sm text-blue-600 hover:text-blue-800">&larr; 返回事件列表</a>
+            <h1 class="text-2xl font-bold text-gray-800 mt-2" x-text="event.title || '事件详情'"></h1>
+        </div>
+        <button @click="aiAnalyze()" :disabled="aiLoading" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm whitespace-nowrap" x-text="aiLoading ? 'AI分析中...' : 'AI 联网分析'"></button>
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -22,11 +25,40 @@
                 <template x-if="event.keywords">
                     <div class="flex flex-wrap gap-1 mt-4 pt-4 border-t">
                         <span class="text-xs text-gray-500 mr-1">关键词:</span>
-                        <template x-for="kw in event.keywords.split(',')" :key="kw">
+                        <template x-for="kw in String(event.keywords).split(',')" :key="kw">
                             <span class="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded" x-text="kw.trim()"></span>
                         </template>
                     </div>
                 </template>
+                <template x-if="event.affected_industries && event.affected_industries.length">
+                    <div class="flex flex-wrap gap-1 mt-3">
+                        <span class="text-xs text-gray-500 mr-1">受影响行业:</span>
+                        <template x-for="ind in event.affected_industries" :key="ind">
+                            <span class="text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded" x-text="ind"></span>
+                        </template>
+                        <template x-if="event.impact_duration_days"><span class="text-xs text-gray-400 ml-2">影响周期约 <b x-text="event.impact_duration_days"></b> 天</span></template>
+                    </div>
+                </template>
+            </div>
+
+            <!-- 受影响 / 重点公司 -->
+            <div class="bg-white rounded-lg shadow-sm border p-6" x-show="(event.affected_companies||[]).length > 0">
+                <h3 class="text-lg font-semibold text-gray-800 mb-4">受影响 / 重点公司</h3>
+                <div class="overflow-x-auto"><table class="w-full text-sm">
+                    <thead><tr class="border-b"><th class="py-2 text-left text-gray-500">方向</th><th class="py-2 text-left text-gray-500">公司</th><th class="py-2 text-left text-gray-500">代码</th><th class="py-2 text-right text-gray-500">涨跌幅</th><th class="py-2 text-left text-gray-500">周期</th><th class="py-2 text-left text-gray-500">说明</th></tr></thead>
+                    <tbody>
+                        <template x-for="(c, idx) in (event.affected_companies||[])" :key="idx">
+                            <tr class="border-b">
+                                <td class="py-2"><span class="text-xs px-2 py-0.5 rounded-full" :class="directionClass(c.direction)" x-text="c.direction"></span></td>
+                                <td class="py-2 font-medium" x-text="c.name"></td>
+                                <td class="py-2 text-gray-500" x-text="c.symbol || '-'"></td>
+                                <td class="py-2 text-right" :class="(c.change_pct||0)>0?'text-red-600':'text-green-600'" x-text="c.change_pct!=null?c.change_pct+'%':'-'"></td>
+                                <td class="py-2 text-gray-500" x-text="c.period || '-'"></td>
+                                <td class="py-2 text-gray-600 min-w-[200px]" x-text="c.note || '-'"></td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table></div>
             </div>
 
             <!-- Market Impact -->
@@ -37,7 +69,7 @@
                     <tbody>
                         <template x-for="i in impacts" :key="i.market + i.period">
                             <tr class="border-b"><td class="py-2" x-text="i.market"></td>
-                                <td class="py-2 text-center" x-text="i.period === 'same_day' ? '当日' : i.period === '1_week' ? '1周后' : i.period === '1_month' ? '1月后' : '3月后'"></td>
+                                <td class="py-2 text-center" x-text="periodLabel(i.period)"></td>
                                 <td class="py-2 text-right" :class="(i.index_change_pct || 0) > 0 ? 'text-red-600' : 'text-green-600'" x-text="i.index_change_pct ? i.index_change_pct + '%' : '-'"></td>
                                 <td class="py-2 text-right" x-text="i.northbound_flow || '-'"></td></tr>
                         </template>
@@ -81,7 +113,7 @@
 <script>
 function eventDetailApp(eventId) {
     return {
-        event: {}, impacts: [], similarEvents: [],
+        event: {}, impacts: [], similarEvents: [], aiLoading: false,
         async loadData() {
             try {
                 const [detail, similar] = await Promise.all([
@@ -91,7 +123,19 @@ function eventDetailApp(eventId) {
                 if (detail) { this.event = detail.event || {}; this.impacts = detail.impacts || []; }
                 if (similar) { this.similarEvents = similar.similar_events || []; }
             } catch (e) { console.error(e); }
-        }
+        },
+        async aiAnalyze() {
+            this.aiLoading = true;
+            try {
+                const res = await apiPost(`/api/v1/events/${eventId}/ai-analyze`, {}, {});
+                showToast(res?.ai_pending ? 'AI 联网分析已在后台启动，完成后可刷新查看' : 'AI 分析已更新，正在刷新', 'success');
+                await this.loadData();
+                if(res?.ai_pending){ setTimeout(async()=>{try{await this.loadData();}catch(e){}}, 8000); }
+            } catch (e) { showToast('AI 分析失败: ' + e.message, 'error'); }
+            finally { this.aiLoading = false; }
+        },
+        directionClass(d){ return d==='调入'?'bg-green-100 text-green-700':d==='调出'?'bg-red-100 text-red-700':d==='利好'?'bg-blue-100 text-blue-700':d==='利空'?'bg-purple-100 text-purple-700':'bg-gray-100 text-gray-600'; },
+        periodLabel(p){ return p==='same_day'?'当日':p==='1_week'?'1周后':p==='1_month'?'1月后':p==='3_month'?'3月后':(p||'-'); }
     };
 }
 </script>

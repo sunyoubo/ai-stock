@@ -29,6 +29,25 @@ def _is_direction_correct(direction, opening, close):
     return 1 if direction == actual else 0
 
 
+def _norm_security_code(code):
+    """归一化证券代码用于去重：同一只港股的 02050/2050、02228/02228.HK 视为同一证券。
+
+    A股代码为 6 位（0/3/6 开头），保持不变；港股代码 4-5 位（可能带前导 0 或 .HK 后缀）。
+    """
+    c = str(code or "").strip()
+    if not c:
+        return c
+    uc = c.upper()
+    for suffix in (".HK", ".HKEX", ".SEHK"):
+        if uc.endswith(suffix):
+            c = c[: -len(suffix)]
+            break
+    if c.isdigit():
+        if len(c) <= 4 or (len(c) == 5 and c.startswith("0")):
+            c = c.lstrip("0")
+    return c
+
+
 def run_daily_predictions():
     """交易日07:50生成当日预测；已有当日快照时只跳过，绝不覆盖。"""
     trading_status = get_trading_day_status()
@@ -51,12 +70,17 @@ def run_daily_predictions():
             .order_by(CompanyListing.id.asc())
             .all()
         )
-        seen_codes = set()
+        seen_norm = set()
         for listing, company in listings:
             code = str(listing.stock_code or "").strip()
-            if not code or code in seen_codes:
+            if not code:
                 continue
-            seen_codes.add(code)
+            # 同一证券的别名（02050/2050、02228/02228.HK）归一化后只预测一次，
+            # 避免因代码写法差异制造重复预测；A股+港股多地上市（代码不同）仍各自保留。
+            norm = _norm_security_code(code)
+            if norm in seen_norm:
+                continue
+            seen_norm.add(norm)
             try:
                 if db.query(Prediction.id).filter_by(stock_code=code, prediction_date=today).first():
                     stats["stock_skipped"] += 1

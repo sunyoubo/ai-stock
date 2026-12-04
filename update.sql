@@ -1267,3 +1267,135 @@ WHERE `job_id` = 'sync_ipo';
 
 -- 当前最新结构与基础分类数据 = 000 + 001 + 002 + 003 + 004 + 005 + 006 + 007 + 008 + 009 + 010 + 011 + 012 + 013 + 014 + 015 + 016 + 017 + 018 + 019 + 020 + 021 + 022 + 023 + 024 + 025 + 026 + 027 + 028 + 029 + 030 + 031 + 032 + 033 + 034 + 035。
 -- 后续数据库变更从 036 开始，只能追加在本文件末尾。
+
+-- ============================================================================
+-- 2026-08-11 / 036 / 基金持仓·持仓股分析查询性能优化（复合索引）
+-- 关联代码：app/services/fund_service.py、app/models/fund.py
+-- 为基金持仓股分析页面新增复合索引，消除 latest_change/latest_holding 子查询的全表扫描。
+-- ----------------------------------------------------------------------------
+SET @ix_01 = IF(EXISTS(SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='fund_holdings' AND INDEX_NAME='ix_fund_holding_fund_period'), 'SELECT ''skip ix_fund_holding_fund_period''', 'CREATE INDEX ix_fund_holding_fund_period ON fund_holdings (fund_id, report_period)'); PREPARE stmt FROM @ix_01; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ix_02 = IF(EXISTS(SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='fund_adjustments' AND INDEX_NAME='ix_fund_adjust_fund_stock_period'), 'SELECT ''skip ix_fund_adjust_fund_stock_period''', 'CREATE INDEX ix_fund_adjust_fund_stock_period ON fund_adjustments (fund_id, stock_code, report_period)'); PREPARE stmt FROM @ix_02; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ix_01 = NULL; SET @ix_02 = NULL;
+
+-- ============================================================================
+-- 2026-08-11 / 037 / 系统任务计划（待办事项）
+-- 关联代码：app/models/task_plan.py、app/services/task_plan_service.py、
+--           app/routers/api_task_plan.py、app/templates/admin/task_plans.html
+-- 管理员维护的系统共享任务计划，记录任务标题、详情、状态、优先级、计划完成日期
+-- 及实际完成时间。仅系统管理入口（admin）可读写，不按用户隔离。
+-- ----------------------------------------------------------------------------
+SET @ddl = IF(EXISTS(SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='task_plans'), 'SELECT ''skip task_plans''', 'CREATE TABLE task_plans (
+  id INT NOT NULL AUTO_INCREMENT,
+  title VARCHAR(200) NOT NULL,
+  description TEXT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT ''todo'',
+  priority VARCHAR(20) NOT NULL DEFAULT ''medium'',
+  due_date DATE NULL,
+  completed_at DATETIME NULL,
+  created_by BIGINT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY ix_tp_status (status),
+  KEY ix_tp_priority (priority)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl = NULL;
+
+-- ============================================================================
+-- 2026-08-13 / 038 / 历史事件：指数调整类别与受影响公司字段
+-- 关联代码：app/models/event.py、app/services/event_service.py、
+--           app/services/event_ai_service.py、app/routers/api_event.py、
+--           app/core/schema_migrations.py（migrate_event_fields）
+-- 为"指数调整"新增 category 枚举值 index_adjustment，并新增受影响/重点公司
+-- JSON 字段 affected_companies（[{symbol,name,direction,change_pct,period,note}]）。
+-- 该迁移同时由启动时 migrate_event_fields() 幂等执行，此处为生产库增量账本。
+-- ----------------------------------------------------------------------------
+SET @ddl = IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='historical_events' AND COLUMN_NAME='affected_companies'), 'SELECT ''skip affected_companies''', 'ALTER TABLE historical_events ADD COLUMN affected_companies JSON NULL'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ct = (SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='historical_events' AND COLUMN_NAME='category');
+SET @ddl = IF(@ct IS NOT NULL AND LOCATE('index_adjustment', @ct) = 0, 'ALTER TABLE historical_events MODIFY COLUMN category ENUM(''macro_economy'',''international'',''domestic_policy'',''market'',''index_adjustment'') NOT NULL', 'SELECT ''skip category enum'''); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl = NULL; SET @ct = NULL;
+
+-- ============================================================================
+-- 2026-08-13 / 039 / 用户管理：管理员备注字段
+-- 关联代码：app/models/user.py（User.admin_note）、app/services/user_service.py、app/routers/api_admin.py、app/templates/admin/users.html
+-- 在 users 表新增 admin_note 字段，供管理员在用户管理页面对用户添加内部备注。
+-- 通过 information_schema 检查，可重复执行；不影响已有数据，无破坏性。
+-- ----------------------------------------------------------------------------
+SET @ddl = IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME='admin_note'), 'SELECT ''skip admin_note''', 'ALTER TABLE users ADD COLUMN admin_note TEXT NULL COMMENT ''管理员备注''');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl = NULL;
+
+-- ----------------------------------------------------------------------------
+-- 2026-08-14 / 040 / IPO监测：预估上市时间 + 每日AI进展判断字段
+-- 关联代码：app/models/company_analysis.py（AnalyzedCompany.expected_listing_date/latest_progress/latest_progress_reason）、
+--           app/models/ipo.py（IPOCompany.latest_progress/latest_progress_reason）、
+--           app/core/schema_migrations.py（migrate_ipo_progress_fields）、
+--           app/services/company_analysis_service.py、app/services/ipo_tracking_ai_service.py、app/services/dashboard_service.py
+-- 说明：
+--   1. analyzed_companies 新增 expected_listing_date（预估上市时间）、latest_progress（AI 判断的每日进展结果）、
+--      latest_progress_reason（进展判断的简短原因）。
+--   2. ipo_companies 新增 latest_progress、latest_progress_reason（expected_listing_date 已存在）。
+--   3. 每日一览用 AI 更新预估上市时间并按「方案2」（当日更新时 AI 分析最新信息是否构成新进展），
+--      结果回写到 IPO监测 与 未上市公司 两个页面。
+-- 均为可空增量列，通过 information_schema 检查，可重复执行；无破坏性。
+-- ----------------------------------------------------------------------------
+SET @ddl = IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='analyzed_companies' AND COLUMN_NAME='expected_listing_date'), 'SELECT ''skip ac.expected_listing_date''', 'ALTER TABLE analyzed_companies ADD COLUMN expected_listing_date DATE NULL COMMENT ''预估上市时间''');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl = IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='analyzed_companies' AND COLUMN_NAME='latest_progress'), 'SELECT ''skip ac.latest_progress''', 'ALTER TABLE analyzed_companies ADD COLUMN latest_progress VARCHAR(40) NULL COMMENT ''每日AI进展判断：progress/no_progress''');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl = IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='analyzed_companies' AND COLUMN_NAME='latest_progress_reason'), 'SELECT ''skip ac.latest_progress_reason''', 'ALTER TABLE analyzed_companies ADD COLUMN latest_progress_reason TEXT NULL COMMENT ''进展判断简短原因''');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl = IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='ipo_companies' AND COLUMN_NAME='latest_progress'), 'SELECT ''skip ipo.latest_progress''', 'ALTER TABLE ipo_companies ADD COLUMN latest_progress VARCHAR(40) NULL COMMENT ''每日AI进展判断：progress/no_progress''');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl = IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='ipo_companies' AND COLUMN_NAME='latest_progress_reason'), 'SELECT ''skip ipo.latest_progress_reason''', 'ALTER TABLE ipo_companies ADD COLUMN latest_progress_reason TEXT NULL COMMENT ''进展判断简短原因''');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl = NULL;
+
+
+-- ============================================================================
+-- 2026-08-15 / 041 / IPO监测：重复公司去重（数据修复 + 防重入）
+-- 关联代码：app/analysis/ipo_dedup.py（归一化名称/代码检测已有记录）、
+--           app/tasks/sync_ipo_data.py、app/services/ipo_tracking_ai_service.py（入库防重入）、
+--           scripts/dedup_ipo_companies.py（存量去重脚本，已执行）
+-- 说明：
+--   1. 存量重复：ipo_companies 曾含 611 条重复记录（同一公司按归一化名称或非空股票代码
+--      归为一组）。已通过 scripts/dedup_ipo_companies.py 清理：保留每组的“幸存”记录，
+--      删除其余 611 条；引用表（ipo_beneficiaries、user_pins(ipo)）经核实均指向幸存记录，
+--      无需重定向。清理后 ipo_companies 由 5174 行减至 4563 行，重复组 0 个。
+--      删除前已备份：backups/ipo_companies_*.json、backups/ipo_beneficiaries_*.json、
+--      backups/user_pins_*.json。
+--   2. 防重入：批量同步（sync_ipo）与手动新增（add_manual）均改为先按“归一化公司名称
+--      或非空股票代码”检测是否已存在，命中即更新而非新建；批量同步另做批内内存去重。
+--   3. 本段为纯文档记录（存量修复由 Python 脚本完成后已验证），无新增 DDL。
+-- ----------------------------------------------------------------------------
+
+-- ============================================================================
+-- 2026-08-15 / 042 / 事件分析：市场事件类别与影响方向字段
+-- 关联代码：app/models/event.py（HistoricalEvent.market_direction / category 枚举追加 market_event）、
+--           app/core/schema_migrations.py（migrate_event_fields）、
+--           app/services/event_service.py、app/services/event_ai_service.py、app/routers/api_event.py
+-- 说明：把「历史事件影响分析」页重命名为「事件分析」，拆分「周期事件」与「市场事件」两个页面。
+--   市场事件复用 historical_events 表：
+--     1. category 枚举追加 market_event（市场事件）——周期事件为其余全部类别；
+--     2. 新增可空 market_direction 列，记录市场事件对股票市场的整体影响方向（正向/负向）。
+-- 均为可空增量列/枚举扩展，通过 information_schema 检查，可重复执行；无破坏性。
+-- ----------------------------------------------------------------------------
+SET @ct = (SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='historical_events' AND COLUMN_NAME='category');
+SET @ddl = IF(@ct IS NOT NULL AND LOCATE('market_event', @ct) = 0, 'ALTER TABLE historical_events MODIFY COLUMN category ENUM(''macro_economy'',''international'',''domestic_policy'',''market'',''index_adjustment'',''market_event'') NOT NULL', 'SELECT ''skip market_event category'''); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl = IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='historical_events' AND COLUMN_NAME='market_direction'), 'SELECT ''skip market_direction''', 'ALTER TABLE historical_events ADD COLUMN market_direction VARCHAR(20) NULL COMMENT ''市场事件对股票市场的影响方向：正向/负向'''); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl = NULL; SET @ct = NULL;
+SET @ddl = NULL; SET @ct = NULL;
+
+-- 2026-08-16 / 043 / 历史经验：股票操作行为准则
+-- 关联代码：app/models/trading_rule.py（TradingRule）、
+--           app/core/schema_migrations.py（migrate_trading_rules）、
+--           app/services/trading_rule_service.py、app/routers/api_trading_rule.py、
+--           app/templates/trading_rules/list.html
+-- 说明：新增「历史经验」页面，记录股票操作行为准则与原因（仅 admin 维护，普通用户只读）。
+--   新建 trading_rules 表：rule(准则), reason(原因), sort_order(排序)；
+--   并写入一条内置种子准则。通过 information_schema 检查，可重复执行；无破坏性。
+-- ----------------------------------------------------------------------------
+SET @ddl = IF(EXISTS(SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='trading_rules'), 'SELECT ''skip trading_rules''', 'CREATE TABLE trading_rules (id INT NOT NULL AUTO_INCREMENT, rule VARCHAR(500) NOT NULL, reason TEXT NULL, sort_order INT NOT NULL DEFAULT 0, created_by BIGINT NULL, created_at DATETIME NULL, updated_at DATETIME NULL, PRIMARY KEY (id))'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @ddl = IF(EXISTS(SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='trading_rules' AND INDEX_NAME='ix_trading_rules_sort_order'), 'SELECT ''skip idx''', 'CREATE INDEX ix_trading_rules_sort_order ON trading_rules (sort_order)'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+INSERT INTO trading_rules (rule, reason, sort_order, created_at, updated_at) SELECT * FROM (SELECT '100万以内资金，股票数量控制在3只', '过多反而导致仓位分散，不便于控制单只股票仓位，不能有效利用仓位管理来降低风险。同时过度分散，很难真正赚到钱。', 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) AS tmp WHERE NOT EXISTS (SELECT 1 FROM trading_rules LIMIT 1);
+SET @ddl = NULL;

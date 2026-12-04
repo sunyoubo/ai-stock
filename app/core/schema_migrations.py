@@ -288,3 +288,121 @@ def migrate_stock_market_caps(engine):
             if column not in columns:
                 connection.execute(text(f"ALTER TABLE stocks ADD COLUMN {column} DECIMAL(18,2) NULL"))
                 logger.info("Added stocks.%s", column)
+
+
+def migrate_event_fields(engine):
+    """为历史事件表补充"指数调整"类别、受影响公司 JSON 字段，以及市场事件类别/方向（迁移 042）。"""
+    inspector = inspect(engine)
+    if "historical_events" not in inspector.get_table_names():
+        return
+    existing = {column["name"] for column in inspector.get_columns("historical_events")}
+    with engine.begin() as connection:
+        if "affected_companies" not in existing:
+            connection.execute(text("ALTER TABLE historical_events ADD COLUMN affected_companies JSON NULL"))
+            logger.info("Added historical_events.affected_companies")
+        # 扩展 category 枚举，追加 index_adjustment（幂等：仅当缺失时 MODIFY）
+        result = connection.execute(text(
+            "SELECT COLUMN_TYPE FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'historical_events' AND COLUMN_NAME = 'category'"
+        )).fetchone()
+        col_type = (result[0] if result else "") or ""
+        if "index_adjustment" not in col_type:
+            connection.execute(text(
+                "ALTER TABLE historical_events MODIFY COLUMN category "
+                "ENUM('macro_economy','international','domestic_policy','market','index_adjustment') NOT NULL"
+            ))
+            logger.info("Extended historical_events.category enum with index_adjustment")
+        # 市场事件：新增可空 market_direction 列 + category 追加 market_event（迁移 042）
+        # 重新检查列集合（affected_companies 及后续列可能已随开始执行而变化）
+        current_cols = {column["name"] for column in inspector.get_columns("historical_events")}
+        if "market_direction" not in current_cols:
+            connection.execute(text(
+                "ALTER TABLE historical_events ADD COLUMN market_direction VARCHAR(20) NULL"
+            ))
+            logger.info("Added historical_events.market_direction")
+        result = connection.execute(text(
+            "SELECT COLUMN_TYPE FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'historical_events' AND COLUMN_NAME = 'category'"
+        )).fetchone()
+        col_type = (result[0] if result else "") or ""
+        if "market_event" not in col_type:
+            connection.execute(text(
+                "ALTER TABLE historical_events MODIFY COLUMN category "
+                "ENUM('macro_economy','international','domestic_policy','market','index_adjustment','market_event') NOT NULL"
+            ))
+            logger.info("Extended historical_events.category enum with market_event")
+
+
+def migrate_ipo_progress_fields(engine):
+    """为 IPO/未上市公司补充「预估上市时间 + 每日进展」字段（迁移 040）。
+
+    - analyzed_companies：新增 expected_listing_date、latest_progress、latest_progress_reason。
+    - ipo_companies：新增 latest_progress、latest_progress_reason（expected_listing_date 已存在）。
+    均为可空增量列，可重复执行。
+    """
+    inspector = inspect(engine)
+    tables = inspector.get_table_names()
+
+    def _add_columns(table, definitions):
+        if table not in tables:
+            return
+        existing = {column["name"] for column in inspector.get_columns(table)}
+        with engine.begin() as connection:
+            for column, definition in definitions.items():
+                if column not in existing:
+                    connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
+                    logger.info("Added %s.%s", table, column)
+
+    _add_columns("analyzed_companies", {
+        "expected_listing_date": "DATE NULL",
+        "latest_progress": "VARCHAR(40) NULL",
+        "latest_progress_reason": "TEXT NULL",
+    })
+    _add_columns("ipo_companies", {
+        "latest_progress": "VARCHAR(40) NULL",
+        "latest_progress_reason": "TEXT NULL",
+    })
+
+
+def migrate_trading_rules(engine):
+    """创建历史经验表 trading_rules 并写入内置种子（迁移 043）。
+
+    表由 Base.metadata.create_all 已建；此处为兼容旧库做幂等保障：表不存在则创建，
+    表为空则写入一条内置操作准则。可重复执行。
+    """
+    inspector = inspect(engine)
+    if "trading_rules" not in inspector.get_table_names():
+        with engine.begin() as connection:
+            connection.execute(text(
+                "CREATE TABLE trading_rules ("
+                "id INTEGER NOT NULL AUTO_INCREMENT, "
+                "rule VARCHAR(500) NOT NULL, "
+                "reason TEXT NULL, "
+                "sort_order INTEGER NOT NULL DEFAULT 0, "
+                "created_by BIGINT NULL, "
+                "created_at DATETIME NULL, "
+                "updated_at DATETIME NULL, "
+                "PRIMARY KEY (id)"
+                ")"
+            ))
+            logger.info("Created trading_rules table")
+    with engine.begin() as connection:
+        count = connection.execute(text("SELECT COUNT(*) FROM trading_rules")).scalar()
+        if not count:
+            connection.execute(text(
+                "INSERT INTO trading_rules (rule, reason, sort_order, created_at, updated_at) VALUES ("
+                ":rule, :reason, :sort_order, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+            ), {
+                "rule": "100万以内资金，股票数量控制在3只",
+                "reason": "过多反而导致仓位分散，不便于控制单只股票仓位，不能有效利用仓位管理来降低风险。同时过度分散，很难真正赚到钱。",
+                "sort_order": 0,
+            })
+            logger.info("Seeded trading_rules initial rule")
+    inspector = inspect(engine)
+    indexes = {index["name"] for index in inspector.get_indexes("trading_rules")}
+    if not any(i.startswith("ix_trading_rules_") for i in indexes):
+        with engine.begin() as connection:
+            connection.execute(text(
+                "CREATE INDEX ix_trading_rules_sort_order ON trading_rules (sort_order)"
+            ))
+            logger.info("Added trading_rules.sort_order index")

@@ -1,5 +1,8 @@
-<header class="bg-white shadow-sm border-b border-gray-200 px-6 py-3 flex items-center justify-between">
-    <div>
+<header class="bg-white shadow-sm border-b border-gray-200 px-4 md:px-6 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+        <button @click="sidebarOpen = !sidebarOpen" class="md:hidden text-gray-600 hover:text-gray-900 -ml-1" aria-label="打开菜单">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
         <h2 class="text-lg font-semibold text-gray-800">{% block page_title %}{% endblock %}</h2>
     </div>
     <div class="flex items-center space-x-4" x-data="passwordMenu()">

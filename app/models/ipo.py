@@ -38,6 +38,8 @@ class IPOCompany(Base, TimestampMixin):
     latest_news_source_url = Column(String(1000), nullable=True)
     latest_news_updated_at = Column(DateTime, nullable=True)
     latest_news_ai_model = Column(String(100), nullable=True)
+    latest_progress = Column(String(40), nullable=True)
+    latest_progress_reason = Column(Text, nullable=True)
     manually_tracked = Column(Boolean, nullable=False, default=False)
     status = Column(
         Enum("active", "withdrawn", "completed", name="ipo_status"),

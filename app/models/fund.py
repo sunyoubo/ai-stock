@@ -33,6 +33,7 @@ class FundHolding(Base, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("fund_id", "report_period", "stock_code", name="uq_fund_holding_period_stock"),
         Index("ix_fund_holding_stock", "stock_code"),
+        Index("ix_fund_holding_fund_period", "fund_id", "report_period"),
     )
     id = Column(ID, primary_key=True, autoincrement=True)
     fund_id = Column(BigInteger, ForeignKey("equity_funds.id", ondelete="CASCADE"), nullable=False)
@@ -50,6 +51,7 @@ class FundAdjustment(Base, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("fund_id", "report_period", "stock_code", "action", name="uq_fund_adjust_period_stock_action"),
         Index("ix_fund_adjust_stock", "stock_code"),
+        Index("ix_fund_adjust_fund_stock_period", "fund_id", "stock_code", "report_period"),
     )
     id = Column(ID, primary_key=True, autoincrement=True)
     fund_id = Column(BigInteger, ForeignKey("equity_funds.id", ondelete="CASCADE"), nullable=False)

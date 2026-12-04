@@ -2,6 +2,12 @@
  * Common utility functions
  */
 
+// Global layout state (mobile sidebar drawer toggle)
+// Desktop (>=768px) sidebar is expanded by default; mobile is a drawer.
+function appLayout() {
+    return { sidebarOpen: window.innerWidth >= 768 };
+}
+
 // Format number with percentage
 function formatPct(value, decimals = 2) {
     if (value === null || value === undefined) return '-';
