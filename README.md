@@ -295,18 +295,22 @@ git pull --ff-only
 ./restart.sh
 ```
 
-`restart.sh` 自动优先识别 `ai-stock.service`，其次识别正在运行的 Docker Compose Web 容器。脚本会重启 Web 并等待登录页就绪，默认最多 120 秒；失败时退出码为 1，并给出日志检查命令。首次使用可执行 `chmod +x restart.sh`。
+`restart.sh` 自动优先识别 `ai-stock.service`，其次识别当前项目目录下的单进程 Uvicorn（包括 Hermes 启动的进程），最后识别正在运行的 Docker Compose Web 容器。脚本会重启 Web 并等待登录页就绪，默认最多 120 秒；失败时退出码为 1，并给出日志检查命令。首次使用可执行 `chmod +x restart.sh`。
 
 ```bash
 # 一键重启（默认检查 http://127.0.0.1:8000/login）
 ./restart.sh
+# 现有 Linux 普通进程部署：保留原 Python、环境、监听地址和端口
+./restart.sh --mode process
 # 自定义 systemd 服务名、端口及等待时间
 ./restart.sh --mode systemd --service ai-stock.service --url http://127.0.0.1:8000/login --timeout 180
 # Docker：仅重建、重启 Web，保留 MySQL 和数据卷，也会应用新的 .env 配置
 ./restart.sh --mode docker
 ```
 
-systemd 模式按需调用 sudo；Docker 模式要求当前用户可以访问 Docker。通过 `start.sh` 或手工运行的开发进程请先按本节迁移为 systemd/Compose 服务。脚本不自动执行 Git 拉取、安装 systemd 模式依赖或 SQL 迁移，发布前仍需完成上述步骤；本次定时任务改动对应 `update.sql` 的 044 段。
+systemd 模式按需调用 sudo；Docker 模式要求当前用户可以访问 Docker。普通进程模式须在 Linux 上以原服务用户运行，只处理工作目录精确匹配当前仓库、应用为 `app.main:app` 的唯一 Uvicorn 进程；不重启启动它的 Hermes，也不操作其他项目。脚本先发送 SIGTERM 并等待最多 40 秒退出，再以原命令、原环境启动独立后台进程，退出 SSH 不影响运行；不会使用强制杀进程。默认就绪检查端口从原命令读取，应用日志沿用 `logs/ai-stock.log`。若原进程启动失败，先检查该日志，再用原启动方式启动；普通进程模式不提供 systemd 的自动故障拉起。热重载和多 worker 开发进程应先迁移为单 worker 服务。脚本不自动执行 Git 拉取、安装普通进程/systemd 模式依赖或 SQL 迁移，发布前仍需完成上述步骤；本次定时任务改动对应 `update.sql` 的 044 段。
+
+2026-12-04 已只读核实当前腾讯云部署：项目位于 `/home/agentuser/ai-stock`，Uvicorn 由 Hermes 环境的 Python 启动、监听 `127.0.0.1:8000`；Nginx 8080 转发至此端口。该部署使用 `./restart.sh --mode process`，以 `agentuser` 运行，无需 Docker，也无需重启 Hermes、Nginx 或同机其他应用。
 
 生产发布应保留上一个代码版本和数据库备份。涉及不可逆数据变更时，必须先设计兼容发布和回滚方案。
 
