@@ -6,6 +6,24 @@ from sqlalchemy import inspect, text
 logger = logging.getLogger(__name__)
 
 
+def migrate_scheduled_task_controls(engine):
+    """Migration 044: AI usage metadata; never reset administrator enable switches."""
+    from app.tasks.task_metadata import TASK_AI_USAGE
+    inspector = inspect(engine)
+    if "scheduled_tasks" not in inspector.get_table_names():
+        return
+    columns = {column["name"] for column in inspector.get_columns("scheduled_tasks")}
+    with engine.begin() as connection:
+        if "uses_ai" not in columns:
+            connection.execute(text(
+                "ALTER TABLE scheduled_tasks ADD COLUMN uses_ai BOOLEAN NOT NULL DEFAULT 0"
+            ))
+        for job_id, uses_ai in TASK_AI_USAGE.items():
+            connection.execute(text(
+                "UPDATE scheduled_tasks SET uses_ai = :uses_ai WHERE job_id = :job_id"
+            ), {"uses_ai": uses_ai, "job_id": job_id})
+
+
 def migrate_user_registration(engine):
     """为存量用户表补充手机号注册字段和唯一索引。"""
     inspector = inspect(engine)

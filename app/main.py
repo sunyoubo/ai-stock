@@ -85,6 +85,8 @@ def create_app() -> FastAPI:
     async def startup():
         logger.info("Creating database tables...")
         Base.metadata.create_all(bind=engine)
+        from app.core.schema_migrations import migrate_scheduled_task_controls
+        migrate_scheduled_task_controls(engine)
         from app.core.schema_migrations import migrate_user_registration, migrate_ipo_fields, migrate_high_risk_fields, migrate_company_analysis_fields, migrate_prediction_fields, migrate_industry_ai_analysis, migrate_fund_analysis, migrate_stock_market_caps, migrate_event_fields, migrate_ipo_progress_fields, migrate_trading_rules
         migrate_user_registration(engine)
         migrate_ipo_fields(engine)

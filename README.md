@@ -181,6 +181,8 @@ python scripts/init_db.py
 
 ### 升级已有数据库
 
+定时任务开关与 AI 标记对应 `update.sql` 的 `2026-12-04 / 044`。已有库需执行该增量，新增 `scheduled_tasks.uses_ai` 并回填任务标记；迁移保留已有启停状态。管理员可在“系统管理 → 定时任务”启用/禁用任务，重启服务后设置保留，已运行的任务不强制中断。AI 标记表示任务可能消耗 Token，行业规则评分任务不调用大模型。
+
 1. 先备份数据库并在测试库验证。
 2. 确认目标库已经执行到哪个编号。
 3. 只执行尚未应用的后续编号，严格保持文件顺序。
@@ -290,9 +292,21 @@ git pull --ff-only
 .venv/bin/python scripts/init_db.py
 .venv/bin/python -m pytest -q
 .venv/bin/python -m compileall -q app scripts
-sudo systemctl restart ai-stock
-sudo systemctl status ai-stock
+./restart.sh
 ```
+
+`restart.sh` 自动优先识别 `ai-stock.service`，其次识别正在运行的 Docker Compose Web 容器。脚本会重启 Web 并等待登录页就绪，默认最多 120 秒；失败时退出码为 1，并给出日志检查命令。首次使用可执行 `chmod +x restart.sh`。
+
+```bash
+# 一键重启（默认检查 http://127.0.0.1:8000/login）
+./restart.sh
+# 自定义 systemd 服务名、端口及等待时间
+./restart.sh --mode systemd --service ai-stock.service --url http://127.0.0.1:8000/login --timeout 180
+# Docker：仅重建、重启 Web，保留 MySQL 和数据卷，也会应用新的 .env 配置
+./restart.sh --mode docker
+```
+
+systemd 模式按需调用 sudo；Docker 模式要求当前用户可以访问 Docker。通过 `start.sh` 或手工运行的开发进程请先按本节迁移为 systemd/Compose 服务。脚本不自动执行 Git 拉取、安装 systemd 模式依赖或 SQL 迁移，发布前仍需完成上述步骤；本次定时任务改动对应 `update.sql` 的 044 段。
 
 生产发布应保留上一个代码版本和数据库备份。涉及不可逆数据变更时，必须先设计兼容发布和回滚方案。
 

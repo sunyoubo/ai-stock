@@ -17,7 +17,7 @@
 | 基金分析 | `/funds`、`/funds/stocks`、`/api/v1/funds`、`/api/v1/fund-holdings/stocks` | 覆盖股票型、指数型、ETF/LOF 等场内基金及港股基金；每日同步公开持仓和调仓差异，按股票代码汇总公司被哪些基金持有、持仓市值及增减持；持仓股支持用户私有置顶 | `equity_funds`、`fund_holdings`、`fund_adjustments`、`user_pins` |
 | IPO 监测 | `/ipo`、`/api/v1/ipo` | 支持手动添加公司并立即联网核实上市情况；每日任务更新常规 IPO 数据，并联网刷新全部手动跟踪及任一用户置顶公司的最新上市进展和消息；详情可生成带来源、持股比例的 AI TOP3 受益公司 | `ipo_companies`、`ipo_beneficiaries`、`user_pins` |
 | 高风险公司 | `/high-risk`、`/api/v1/high-risk` | `risk_scorer.py`、`high_risk_service.py`、`sync_high_risk.py` | `high_risk_companies` |
-| 定时任务 | `/admin/system/tasks`、`/api/v1/scheduled-tasks`（仅管理员） | `scheduler.py`、`scheduled_task_service.py` | `scheduled_tasks` |
+| 定时任务 | `/admin/system/tasks`、`/api/v1/scheduled-tasks`（仅管理员） | 支持持久化启用/禁用，重启不重置开关；`uses_ai` 标记是否可能调用大模型消耗 Token | `scheduled_tasks` |
 | 历史事件 | `/event`、`/api/v1/events` | `event_matcher.py`、`event_service.py` | `historical_events`、`event_market_impacts` |
 | 用户与权限 | `/login`、`/admin/users` | `auth_service.py`、`user_service.py` | `users`、`roles`、`user_roles` |
 | AI管理 | `/admin/ai/config`、`/admin/ai/knowledge` | 管理员配置 AI 模型和密钥；维护人工经验及预测失败自动复盘知识，分析与预测会读取适用经验 | `system_configs`、`ai_knowledge` |
@@ -64,6 +64,8 @@ update.sql          MySQL 生产数据库增量变更账本（只追加）
 1. 通过 `Base.metadata.create_all()` 创建缺失表；
 2. 写入四类角色、默认管理员/演示账号和申万一级行业；
 3. 在 Web 进程内启动 APScheduler。
+
+任务开关通过 `PUT /api/v1/scheduled-tasks/{job_id}/enabled` 管理，仅管理员可操作。禁用会暂停后续触发，执行入口同时核验数据库开关；已开始的任务继续执行。启用后恢复下一个计划时间，不立即补跑。`uses_ai` 由 `app/tasks/task_metadata.py` 维护，表示可能调用模型而非实际 Token 计量；现有记录随迁移 044 回填，新增任务在注册时填充。当前调度器仍要求单 Web worker 部署。
 
 调度器使用 Asia/Shanghai 时区。今日走势预测在周一至周五 07:50 触发，并联网确认真实 A 股交易日；非交易日跳过，交易日历不可用时失败关闭。其他上午任务在 08:00 执行，下午 20:00 执行行情同步、预测复盘和行业分析。预测任务对每个标的每天只新增一条记录，当天记录已存在时直接跳过，禁止覆盖预测快照；正确性与结果分析仅由晚间复盘更新。未上市公司任务每日通过 AI 原生联网搜索更新最新信息、IPO 阶段、IPO 风险及更新时间。IPO、高风险和两类公司动态任务使用 MySQL advisory lock 防止多进程重复同步；其余任务在多进程或多副本部署时仍可能重复执行，生产部署前应拆分调度职责或补充分布式锁。任务定义、最近执行时间、状态、结果和下一次执行时间会持久化到 `scheduled_tasks`，并在 `/tasks` 展示。
 

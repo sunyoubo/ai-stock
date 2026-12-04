@@ -1399,3 +1399,16 @@ SET @ddl = IF(EXISTS(SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=
 SET @ddl = IF(EXISTS(SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='trading_rules' AND INDEX_NAME='ix_trading_rules_sort_order'), 'SELECT ''skip idx''', 'CREATE INDEX ix_trading_rules_sort_order ON trading_rules (sort_order)'); PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 INSERT INTO trading_rules (rule, reason, sort_order, created_at, updated_at) SELECT * FROM (SELECT '100万以内资金，股票数量控制在3只', '过多反而导致仓位分散，不便于控制单只股票仓位，不能有效利用仓位管理来降低风险。同时过度分散，很难真正赚到钱。', 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) AS tmp WHERE NOT EXISTS (SELECT 1 FROM trading_rules LIMIT 1);
 SET @ddl = NULL;
+
+-- ============================================================================
+-- 2026-12-04 / 044 / 定时任务启停与 AI 调用标记
+-- 关联：ScheduledTask、task_metadata.py、scheduler.py、migrate_scheduled_task_controls。
+-- 先补 uses_ai，再按现有调用链回填；保留管理员已有 enabled 状态，不删除历史执行记录。
+-- 是表示任务可能调用大模型（IPO 仅在刷新跟踪公司等条件满足时调用），不是实际 Token 用量。
+SET @ddl = IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='scheduled_tasks' AND COLUMN_NAME='uses_ai'), 'SELECT ''skip scheduled_tasks.uses_ai''', 'ALTER TABLE scheduled_tasks ADD COLUMN uses_ai BOOLEAN NOT NULL DEFAULT 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+UPDATE scheduled_tasks SET uses_ai = CASE
+  WHEN job_id IN ('sync_ipo', 'update_unlisted_companies', 'update_listed_companies', 'run_predictions', 'evaluate_predictions', 'sync_market_top3') THEN 1
+  ELSE 0 END
+WHERE job_id IN ('sync_ipo', 'sync_high_risk', 'update_unlisted_companies', 'update_listed_companies', 'sync_stock_list', 'sync_daily_quotes', 'run_predictions', 'evaluate_predictions', 'run_industry_analysis', 'sync_equity_funds', 'sync_market_top3');
+SET @ddl = NULL;

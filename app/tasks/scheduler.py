@@ -10,6 +10,7 @@ from apscheduler.triggers.cron import CronTrigger
 
 from app.core.database import SessionLocal
 from app.models.scheduled_task import ScheduledTask
+from app.tasks.task_metadata import TASK_AI_USAGE
 
 logger = logging.getLogger(__name__)
 SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
@@ -36,12 +37,12 @@ def _upsert_task_definitions():
         for job_id, (name, content, schedule_text) in TASK_DEFINITIONS.items():
             task = db.query(ScheduledTask).filter(ScheduledTask.job_id == job_id).first()
             if not task:
-                task = ScheduledTask(job_id=job_id)
+                task = ScheduledTask(job_id=job_id, enabled=True)
                 db.add(task)
             task.task_name = name
             task.task_content = content
             task.schedule_text = schedule_text
-            task.enabled = True
+            task.uses_ai = TASK_AI_USAGE[job_id]
         db.commit()
     finally:
         db.close()
@@ -53,6 +54,9 @@ def _tracked(job_id, func):
         db = SessionLocal()
         try:
             task = db.query(ScheduledTask).filter(ScheduledTask.job_id == job_id).first()
+            if not task or not task.enabled:
+                logger.info("Scheduled task %s skipped: disabled or unregistered", job_id)
+                return {"success": True, "skipped": True, "reason": "disabled"}
             if task:
                 task.last_started_at = datetime.now(SHANGHAI_TZ).replace(tzinfo=None)
                 task.last_status = "running"
@@ -79,7 +83,7 @@ def _tracked(job_id, func):
                 task.last_result = json.dumps(result, ensure_ascii=False, default=str) if result is not None else None
                 task.last_error = error
                 job = scheduler.get_job(job_id)
-                task.next_run_time = job.next_run_time.replace(tzinfo=None) if job and job.next_run_time else None
+                task.next_run_time = job.next_run_time.replace(tzinfo=None) if task.enabled and job and job.next_run_time else None
                 db.commit()
         finally:
             db.close()
@@ -92,7 +96,12 @@ def _add_job(job_id, func, trigger, run_on_start=False):
         "id": job_id, "replace_existing": True, "misfire_grace_time": 1800,
         "max_instances": 1, "coalesce": True,
     }
-    if run_on_start:
+    with SessionLocal() as db:
+        task = db.query(ScheduledTask).filter_by(job_id=job_id).first()
+        enabled = bool(task and task.enabled)
+    if not enabled:
+        options["next_run_time"] = None
+    elif run_on_start:
         options["next_run_time"] = datetime.now(SHANGHAI_TZ)
     scheduler.add_job(_tracked(job_id, func), trigger, **options)
 
@@ -103,10 +112,18 @@ def _refresh_next_run_times():
         for job in scheduler.get_jobs():
             task = db.query(ScheduledTask).filter(ScheduledTask.job_id == job.id).first()
             if task:
-                task.next_run_time = job.next_run_time.replace(tzinfo=None) if job.next_run_time else None
+                task.next_run_time = job.next_run_time.replace(tzinfo=None) if task.enabled and job.next_run_time else None
         db.commit()
     finally:
         db.close()
+
+
+def sync_task_enabled(job_id, enabled):
+    """Apply a persisted switch to the current process without running the job now."""
+    if not scheduler.running or not scheduler.get_job(job_id):
+        return None
+    job = scheduler.resume_job(job_id) if enabled else scheduler.pause_job(job_id)
+    return job.next_run_time.replace(tzinfo=None) if job and job.next_run_time else None
 
 
 def start_scheduler():

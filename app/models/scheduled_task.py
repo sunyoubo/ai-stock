@@ -12,6 +12,7 @@ class ScheduledTask(Base):
     task_content = Column(String(500), nullable=False)
     schedule_text = Column(String(100), nullable=False)
     enabled = Column(Boolean, default=True, nullable=False)
+    uses_ai = Column(Boolean, default=False, server_default="0", nullable=False)
     last_started_at = Column(DateTime, nullable=True)
     last_finished_at = Column(DateTime, nullable=True)
     last_status = Column(String(20), nullable=True)

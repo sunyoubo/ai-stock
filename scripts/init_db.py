@@ -13,6 +13,8 @@ from app.core.schema_migrations import migrate_ipo_fields, migrate_high_risk_fie
 def init_db():
     print("Creating database tables...")
     Base.metadata.create_all(bind=engine)
+    from app.core.schema_migrations import migrate_scheduled_task_controls
+    migrate_scheduled_task_controls(engine)
     migrate_ipo_fields(engine)
     migrate_high_risk_fields(engine)
     migrate_company_analysis_fields(engine)
