@@ -1,6 +1,6 @@
 """Install the MCP systemd unit and HTTPS location on the known Linux deployment.
 
-Run with sudo after installing the isolated venv and provisioning a valid certificate.
+Run with sudo after installing the isolated venv.
 Never prints credentials; preserves existing config and backs up the changed Nginx file.
 """
 import argparse
@@ -19,7 +19,7 @@ def run(*args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--stage", choices=["service", "https"], required=True)
+    parser.add_argument("--stage", choices=["service", "proxy"], required=True)
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("requires sudo")
@@ -38,7 +38,7 @@ def main():
             with os.fdopen(fd, "w") as stream:
                 stream.write("MCP_API_KEY=" + secrets.token_hex(32) + "\n"
                     "MCP_HOST=127.0.0.1\nMCP_PORT=8001\n"
-                    "MCP_ALLOWED_HOSTS=localhost,127.0.0.1,[::1],superspecies.cn\n"
+                    "MCP_ALLOWED_HOSTS=localhost,127.0.0.1,[::1],123.207.216.181\n"
                     "MCP_NEWS_ENABLED=true\nSQL_ECHO=false\n")
             os.chown(config, account.pw_uid, account.pw_gid)
         config.chmod(0o600)
@@ -76,31 +76,25 @@ WantedBy=multi-user.target
         run("systemctl", "enable", "--now", "ai-stock-mcp.service")
         print("MCP_SERVICE_INSTALLED KEY_FILE=/home/agentuser/.config/ai-stock/mcp.env")
     else:
-        cert = Path("/etc/nginx/ssl/superspecies.cn/superspecies.cn_bundle.pem")
-        key = cert.with_name("superspecies.cn.key")
-        if not cert.exists() or not key.exists():
-            raise RuntimeError("verified superspecies.cn certificate required")
-        run("openssl", "x509", "-in", str(cert), "-noout", "-checkhost", "superspecies.cn")
-        target = Path("/etc/nginx/sites-enabled/superindividual").resolve()
+        target = Path("/etc/nginx/sites-enabled/ai-stock-ip8080").resolve()
         original = target.read_text()
         marker = "# ai-stock-mcp managed route"
         if marker in original:
-            print("MCP_HTTPS_ALREADY_CONFIGURED")
+            print("MCP_PROXY_ALREADY_CONFIGURED")
             return
-        if "location = /stock-mcp" in original:
+        if "location = /mcp" in original:
             raise RuntimeError("existing MCP configuration: inspect before editing")
-        assert "server_name superspecies.cn www.superspecies.cn;" in original
-        assert "listen 443 ssl;" in original
+        assert "listen 8080 default_server;" in original
+        assert "server_name _;" in original
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         backup = Path("/var/backups/ai-stock-mcp")
         backup.mkdir(mode=0o700, exist_ok=True)
         backup.chmod(0o700)
-        saved = backup / f"superindividual.{stamp}.conf"
+        saved = backup / f"ai-stock-ip8080.{stamp}.conf"
         shutil.copy2(target, saved)
         addition = """
     # ai-stock-mcp managed route
-    location = /stock-mcp {
-        if ($scheme != https) { return 426; }
+    location = /mcp {
         proxy_pass http://127.0.0.1:8001/mcp;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -111,8 +105,7 @@ WantedBy=multi-user.target
         client_max_body_size 16k;
     }
 """
-        updated = original.replace("server_name superspecies.cn www.superspecies.cn;",
-                                   "server_name superspecies.cn www.superspecies.cn;" + addition, 1)
+        updated = original.replace("server_name _;", "server_name _;" + addition, 1)
         target.write_text(updated)
         try:
             run("nginx", "-t")
@@ -120,7 +113,7 @@ WantedBy=multi-user.target
             target.write_text(original)
             raise
         run("systemctl", "reload", "nginx")
-        print("MCP_HTTPS_CONFIGURED BACKUP=" + str(saved))
+        print("MCP_PROXY_CONFIGURED BACKUP=" + str(saved))
 
 
 if __name__ == "__main__":
