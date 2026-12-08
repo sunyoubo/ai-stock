@@ -25,6 +25,14 @@ class Settings(BaseSettings):
     APP_HOST: str = "0.0.0.0"
     APP_PORT: int = 8000
 
+    # Optional read-only MCP server (separate process, no scheduler).
+    MCP_API_KEY: str = ""
+    MCP_HOST: str = "127.0.0.1"
+    MCP_PORT: int = 8001
+    MCP_ALLOWED_HOSTS: str = "localhost,127.0.0.1,[::1]"
+    MCP_ALLOWED_ORIGINS: str = ""
+    MCP_NEWS_ENABLED: bool = True
+
     # Logging
     LOG_DIR: str = "logs"
     LOG_MAX_BYTES: int = 100 * 1024 * 1024

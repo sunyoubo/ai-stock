@@ -88,6 +88,8 @@ update.sql          MySQL 生产数据库增量变更账本（只追加）
 
 API 路径统一在 `/api/v1`，页面路由不加此前缀。新增接口应保持一致的错误语义：未认证 401、无权限 403、资源不存在 404、参数问题 422、不可预期错误 500。写接口要说明幂等性和权限要求。
 
+可选 MCP 入口为 `app/mcp_server.py`，采用官方 SDK，独立进程提供标准 `/mcp` Streamable HTTP 或 stdio；不导入 `app.main`，不运行种子、迁移或调度器。工具 `get_stock_snapshot` 只读聚合行情、5/20交易日主力净额及近7日AI联网消息，HTTP使用独立 `MCP_API_KEY`（不是用户JWT），不开放个人备注或写操作。此标准协议路径不挂 `/api/v1`；普通业务JSON API仍遵循原有约定。部署和接入见 `docs/MCP接入与使用说明.md`。MCP依赖放在 `requirements-mcp.txt`，仅网站运行无需安装；新增MCP工具应继续复用service及数据源边界，保留来源、时效、缺失状态和风险声明。
+
 ## 7. 开发工作流
 
 首次开发推荐：

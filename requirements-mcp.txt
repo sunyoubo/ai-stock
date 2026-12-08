@@ -1,0 +1,2 @@
+# Optional MCP process; install after requirements.txt. Python 3.10+.
+mcp>=1.30,<2

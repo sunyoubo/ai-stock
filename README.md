@@ -19,6 +19,9 @@
 | 用户与权限 | `/login`、`/admin/users` | 本地账号、飞书 OAuth、JWT 和 RBAC 权限管理 |
 | AI管理 | `/admin/ai/config`、`/admin/ai/knowledge` | 管理员配置 DeepSeek，并维护人工经验与预测失败自动沉淀的 AI 股票分析知识库 |
 | API 文档 | `/docs` | FastAPI 自动生成的交互式接口文档 |
+| MCP（可选独立进程） | `/mcp`（默认本机 8001） | 外部 Agent 只读查询最新可得股价、近5/20交易日主力净流入、联网利好/利空；独立密钥认证 |
+
+外部大模型对接参见 [MCP接入与使用说明](docs/MCP接入与使用说明.md)，包含 HTTP/stdio 配置、启动方式、数据口径和可运行的 Python 客户端示例。安装可选依赖 `requirements-mcp.txt` 后运行 `python -m app.mcp_server --transport streamable-http`；此进程不启动网站定时任务。
 
 当前实现是 FastAPI + MySQL/SQLite + 进程内 APScheduler 的 MVP。产品技术文档中提到的 PostgreSQL、TimescaleDB、Redis、Celery、向量数据库、PyTorch、消息订阅和付费系统是目标架构，不是当前运行依赖。
 
