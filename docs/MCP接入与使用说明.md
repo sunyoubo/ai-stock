@@ -1,5 +1,43 @@
 # 股票系统 MCP 接入与使用说明
 
+## 当前服务器接入地址（2026-12-08）
+
+按项目所有者指定，股票系统使用 IP 和 8080 端口：
+
+- MCP URL：`http://123.207.216.181:8080/mcp`，传输类型 **Streamable HTTP**。
+- 网站：`http://123.207.216.181:8080/`。Nginx 仅将 `/mcp` 转发至本机 8001，其余路径仍由股票网站本机 8000 处理，不需要开放 8081。
+- 独立服务：`ai-stock-mcp.service`，虚拟环境 `/home/agentuser/ai-stock-mcp-venv`。
+- MCP Key：服务器 `/home/agentuser/.config/ai-stock/mcp.env` 中的 `MCP_API_KEY`，文件权限 600。此为部署时生成的独立密钥，不在 Git 或本文中保存。
+- 部署验收生成的客户端配置：`/home/agentuser/.config/ai-stock/mcp-client.json`，权限 600，含实际 URL 和密钥；管理员可安全下载并导入支持该格式的客户端，不可提交到代码仓库。
+- 管理员通过服务器文件管理器安全读取该文件中的 `MCP_API_KEY`，仅将该值提供给授权外部系统，不发送整个网站 `.env`。可在已登录服务器执行 `grep '^MCP_API_KEY=' /home/agentuser/.config/ai-stock/mcp.env` 自行查看，勿粘贴至公开记录。
+- 当前按用户要求使用明文 HTTP，Key 会明文传输；下文 HTTPS 配置属于将来启用 HTTPS 时的推荐配置，不代表当前地址已经加密。
+
+外部客户端最小配置（把密钥通过客户端安全配置注入）：
+
+```json
+{
+  "mcpServers": {
+    "ai-stock": {
+      "type": "http",
+      "url": "http://123.207.216.181:8080/mcp",
+      "headers": {"Authorization": "Bearer <MCP_API_KEY>"}
+    }
+  }
+}
+```
+
+运维命令：
+
+```bash
+sudo systemctl status ai-stock-mcp.service --no-pager
+sudo systemctl restart ai-stock-mcp.service
+sudo journalctl -u ai-stock-mcp.service -n 50 --no-pager
+```
+
+轮换密钥应编辑上述 `mcp.env` 中的 `MCP_API_KEY` 后重启此服务；当前生产不从网站 `.env` 管理 MCP Key。
+
+本次验收：公网无密钥/错误密钥均为 401，股票网站登录页 200；官方客户端经公网 URL 完成初始化、工具发现和真实 A 股行情/5日与20日资金查询。港股样本 00700 报价源本次不可用，资金按设计返回 unsupported。联网消息实测为 `unavailable`：系统已有 AI 密钥，但上游响应未确认成功执行 `web_search`，因此未输出利好/利空；在上游联网能力恢复前，客户端应保留此缺失状态，不能宣称已查到最新消息。
+
 ## 给外部 Agent 的快速约定
 
 - 服务名 `ai-stock`，协议为官方 MCP，工具名 **`get_stock_snapshot`**。
