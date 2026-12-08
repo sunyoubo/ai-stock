@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}MCP访问配置 - AI股市分析{% endblock %}
+{% block content %}
+<div x-data="mcpAccessApp()" x-init="load()" class="max-w-3xl">
+    <h1 class="text-2xl font-bold text-gray-800">系统管理 · MCP 访问配置</h1>
+    <p class="text-sm text-gray-500 mt-2 mb-6">仅管理员可修改，配置保存后自动生效。</p>
+    <form @submit.prevent="save()" class="bg-white border rounded-lg shadow-sm p-5 sm:p-6 space-y-5">
+        <p class="text-sm" :class="allowAll ? 'text-amber-700' : 'text-green-700'" x-text="loaded ? (allowAll ? '已保存：所有IP允许访问' : '已保存：仅允许配置的IP访问') : '正在加载配置…'"></p>
+        <div>
+            <label for="mcp-allowed-ips" class="block text-sm font-medium text-gray-700 mb-2">允许访问的 IP</label>
+            <textarea id="mcp-allowed-ips" x-model="ipText" rows="8" maxlength="6500" :disabled="!loaded || saving" class="w-full border rounded-lg px-3 py-2 font-mono text-sm" placeholder="每行一个，例如：&#10;203.0.113.10&#10;2001:db8::1&#10;198.51.100.0/24"></textarea>
+            <p class="text-xs text-gray-500 mt-2">留空允许所有 IP；支持 IPv4、IPv6、CIDR 网段，最多100条。可用换行或逗号分隔。请填写调用系统的公网出口 IP。</p>
+            <p class="text-xs text-gray-500 mt-2">IP白名单仅控制MCP服务，不影响网站登录；所有调用仍需有效的MCP Key。</p>
+        </div>
+        <p x-cloak x-show="error" role="alert" class="text-sm text-red-600" x-text="error"></p>
+        <button type="submit" :disabled="saving || !loaded" class="px-5 py-2 bg-blue-600 text-white rounded-lg disabled:opacity-50" x-text="saving ? '保存中…' : '保存配置'"></button>
+        <button type="button" @click="load()" :disabled="saving" class="px-4 py-2 border rounded-lg text-sm">重新加载</button>
+    </form>
+</div>
+<script>
+function mcpAccessApp() {
+    return {
+        ipText: '', allowAll: true, loaded: false, saving: false, error: '',
+        async load() {
+            this.loaded = false; this.error = '';
+            try {
+                const data = await apiGet('/api/v1/admin/system/mcp-access');
+                if (!data) throw new Error('配置加载失败，请重新加载');
+                this.ipText = data.allowed_ips.join('\n'); this.allowAll = data.allow_all; this.loaded = true;
+            } catch (e) { this.error = e.message || '配置加载失败，请重新加载'; }
+        },
+        async save() {
+            if (!this.loaded || this.saving) return;
+            this.saving = true; this.error = '';
+            try {
+                const allowed_ips = this.ipText.split(/[\s,，;；]+/).filter(Boolean);
+                const data = await apiPut('/api/v1/admin/system/mcp-access', {allowed_ips});
+                if (!data) throw new Error('保存失败，请重试');
+                this.ipText = data.allowed_ips.join('\n'); this.allowAll = data.allow_all;
+                showToast('MCP访问配置已保存', 'success');
+            } catch (e) { this.error = e.message || '保存失败，请重试'; }
+            finally { this.saving = false; }
+        }
+    };
+}
+</script>
+{% endblock %}

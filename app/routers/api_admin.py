@@ -6,8 +6,29 @@ from app.dependencies import require_auth
 from app.services.user_service import UserService
 from app.services.system_config_service import SystemConfigService
 from app.services.ai_knowledge_service import AIKnowledgeService
+from app.services.mcp_access_service import MCPAccessService
+from pydantic import BaseModel, Field, StrictStr
 
 router = APIRouter(tags=["admin"])
+
+
+class MCPAccessUpdate(BaseModel):
+    allowed_ips: list[StrictStr] = Field(max_length=100)
+
+
+@router.get("/admin/system/mcp-access")
+def get_mcp_access(user: dict = Depends(require_auth), db: Session = Depends(get_db)):
+    _require_admin(user)
+    return MCPAccessService(db).get_config()
+
+
+@router.put("/admin/system/mcp-access")
+def update_mcp_access(data: MCPAccessUpdate, user: dict = Depends(require_auth), db: Session = Depends(get_db)):
+    _require_admin(user)
+    try:
+        return MCPAccessService(db).save_config(data.allowed_ips, user["id"])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def _require_admin(user):

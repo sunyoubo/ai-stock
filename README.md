@@ -23,6 +23,8 @@
 
 外部大模型对接参见 [MCP接入与使用说明](docs/MCP接入与使用说明.md)，包含 HTTP/stdio 配置、启动方式、数据口径和可运行的 Python 客户端示例。安装可选依赖 `requirements-mcp.txt` 后运行 `python -m app.mcp_server --transport streamable-http`；此进程不启动网站定时任务。
 
+管理员可在“系统管理 → MCP 访问配置”设置允许访问的 IP（支持 IPv4/IPv6/CIDR），留空允许所有 IP，保存后自动生效，调用仍需 MCP Key。升级时需按接入文档同步 Nginx 的 `X-Real-IP` 设置并重启网站和 MCP。
+
 当前实现是 FastAPI + MySQL/SQLite + 进程内 APScheduler 的 MVP。产品技术文档中提到的 PostgreSQL、TimescaleDB、Redis、Celery、向量数据库、PyTorch、消息订阅和付费系统是目标架构，不是当前运行依赖。
 
 ## 2. 技术栈与目录

@@ -20,14 +20,21 @@ from starlette.responses import JSONResponse
 from app.config import get_settings
 from app.core.database import SessionLocal
 from app.services.stock_snapshot_service import StockSnapshotService
+from app.services.mcp_access_service import MCPAccessService, client_ip, matches_ip, normalize_rules
 
 logger = logging.getLogger(__name__)
 
 
 class BearerKeyMiddleware:
     """Dedicated read-only integration key, not a user JWT or administrator session."""
-    def __init__(self, app, api_key):
+    def __init__(self, app, api_key, session_factory, trusted_proxies):
         self.app, self.api_key = app, api_key
+        self.session_factory = session_factory
+        self.trusted_proxies = trusted_proxies
+
+    def allowed(self, address):
+        with self.session_factory() as db:
+            return matches_ip(address, MCPAccessService(db).get_config()["allowed_ips"])
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
@@ -38,6 +45,15 @@ class BearerKeyMiddleware:
                 response = JSONResponse({"error": "MCP认证失败"}, status_code=401,
                                         headers={"WWW-Authenticate": "Bearer"})
                 await response(scope, receive, send)
+                return
+            try:
+                allowed = await asyncio.to_thread(self.allowed, client_ip(scope, self.trusted_proxies))
+            except Exception:
+                logger.warning("MCP access policy unavailable")
+                await JSONResponse({"error": "MCP访问配置暂不可用"}, status_code=503)(scope, receive, send)
+                return
+            if not allowed:
+                await JSONResponse({"error": "当前IP不允许访问MCP服务"}, status_code=403)(scope, receive, send)
                 return
         await self.app(scope, receive, send)
 
@@ -113,7 +129,10 @@ def create_http_app(settings=None, session_factory=None):
         raise ValueError("HTTP MCP需要独立的至少32字节ASCII MCP_API_KEY")
     mcp = create_mcp(settings, session_factory)
     app = mcp.streamable_http_app()
-    app.add_middleware(BearerKeyMiddleware, api_key=settings.MCP_API_KEY)
+    trusted_proxies = normalize_rules([v.strip() for v in getattr(
+        settings, "MCP_TRUSTED_PROXIES", "127.0.0.1/32,::1/128").split(",") if v.strip()])
+    app.add_middleware(BearerKeyMiddleware, api_key=settings.MCP_API_KEY,
+                       session_factory=session_factory or SessionLocal, trusted_proxies=trusted_proxies)
     return app
 
 
@@ -132,7 +151,7 @@ def main():
         import uvicorn
         settings = get_settings()
         uvicorn.run(create_http_app(settings), host=settings.MCP_HOST, port=settings.MCP_PORT,
-                    log_level="info")
+                    log_level="info", proxy_headers=False)
 
 
 if __name__ == "__main__":

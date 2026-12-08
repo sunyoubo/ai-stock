@@ -1412,3 +1412,9 @@ UPDATE scheduled_tasks SET uses_ai = CASE
   ELSE 0 END
 WHERE job_id IN ('sync_ipo', 'sync_high_risk', 'update_unlisted_companies', 'update_listed_companies', 'sync_stock_list', 'sync_daily_quotes', 'run_predictions', 'evaluate_predictions', 'run_industry_analysis', 'sync_equity_funds', 'sync_market_top3');
 SET @ddl = NULL;
+
+-- 2026-12-08 / 045 / MCP访问IP配置（复用system_configs，无DDL或数据回填）
+-- 关联：MCPAccessService / SystemConfig；config_key=mcp_allowed_ips。
+-- config_value为IP/CIDR字符串JSON数组，encrypted=false，updated_by记录保存管理员。
+-- 不插入默认记录：记录不存在或显式[]均表示所有IP允许；避免发布时覆盖已有白名单。
+-- 管理员页面保存正常业务配置，不是迁移回填；无需执行SQL。回滚保留配置记录。

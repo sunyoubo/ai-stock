@@ -1,4 +1,4 @@
-"""Install the MCP systemd unit and HTTPS location on the known Linux deployment.
+"""Install the MCP systemd unit and IP HTTP location on the known Linux deployment.
 
 Run with sudo after installing the isolated venv.
 Never prints credentials; preserves existing config and backs up the changed Nginx file.
@@ -80,9 +80,13 @@ WantedBy=multi-user.target
         original = target.read_text()
         marker = "# ai-stock-mcp managed route"
         if marker in original:
-            print("MCP_PROXY_ALREADY_CONFIGURED")
-            return
-        if "location = /mcp" in original:
+            block = original.split(marker, 1)[1].split("}", 1)[0]
+            if "proxy_set_header X-Real-IP $remote_addr;" in block:
+                print("MCP_PROXY_ALREADY_CONFIGURED")
+                return
+            if "location = /mcp {" not in block or "proxy_set_header Host $host;" not in block:
+                raise RuntimeError("unexpected managed MCP location")
+        if marker not in original and "location = /mcp" in original:
             raise RuntimeError("existing MCP configuration: inspect before editing")
         assert "listen 8080 default_server;" in original
         assert "server_name _;" in original
@@ -98,6 +102,7 @@ WantedBy=multi-user.target
         proxy_pass http://127.0.0.1:8001/mcp;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header Authorization $http_authorization;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_buffering off;
@@ -105,7 +110,13 @@ WantedBy=multi-user.target
         client_max_body_size 16k;
     }
 """
-        updated = original.replace("server_name _;", "server_name _;" + addition, 1)
+        if marker in original:
+            before, managed = original.split(marker, 1)
+            managed = managed.replace("proxy_set_header Host $host;",
+                "proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;", 1)
+            updated = before + marker + managed
+        else:
+            updated = original.replace("server_name _;", "server_name _;" + addition, 1)
         target.write_text(updated)
         try:
             run("nginx", "-t")

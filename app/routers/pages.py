@@ -245,6 +245,15 @@ async def admin_scheduled_tasks(request: Request, db: Session = Depends(get_db))
     return _render(request, "tasks/list.html")
 
 
+@router.get("/admin/system/mcp")
+async def admin_mcp_access(request: Request, user=Depends(get_current_user)):
+    if not user:
+        return RedirectResponse(url="/login", status_code=302)
+    if "admin" not in user.get("roles", []):
+        return RedirectResponse(url="/dashboard", status_code=302)
+    return _render(request, "admin/mcp_access.html", {"user": user})
+
+
 @router.get("/admin/task-plans")
 async def admin_task_plans(request: Request, db: Session = Depends(get_db)):
     redirect = _require_login(request)

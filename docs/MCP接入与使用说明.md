@@ -50,6 +50,31 @@ sudo journalctl -u ai-stock-mcp.service -n 50 --no-pager
 
 本文件描述已实现能力。数据源可用性、行情延迟及 AI 搜索结果质量不作保证，不能替代交易所实时行情或完整公告数据库。仅供参考，不构成投资建议。
 
+## 管理员配置允许访问的 IP
+
+入口为 **系统管理 → MCP 访问配置**（`/admin/system/mcp`）。仅当前有效管理员可查看和保存，普通用户/VIP 无权访问配置 API。
+
+- 每行一个地址，或使用逗号分隔；支持 IPv4、IPv6、CIDR 网段，最多100条，保存时规范化并去重。
+- 留空保存为空列表，允许所有来源 IP；填写后仅匹配的 IP 可访问 MCP。MCP Key 始终必需，不因 IP 放行而免除。
+- 填写的是调用方公网出口 IP，可能是 NAT 或代理出口；不要填写调用方内网地址或本服务器地址。
+- 保存到现有 `system_configs` 表的 `mcp_allowed_ips` 配置项，记录保存管理员。MCP 每次校验请求读取数据库，跨进程立即生效，无需再次重启。已开始的调用不强制中断。
+- 白名单外且已通过 Key 认证的请求返回 403；Key 错误/缺失仍返回401；数据库读取失败或配置损坏返回503，避免意外放开访问。初始化、工具发现、工具调用等 HTTP 请求全部受此限制；stdio 由本机权限管理，不适用 IP 规则。
+- 配置为空并不关闭服务；如需完全停止，应停止 MCP 服务。
+
+部署此功能时，必须先在股票系统 Nginx `/mcp` location 中添加并覆盖：
+
+```nginx
+proxy_set_header X-Real-IP $remote_addr;
+```
+
+现有服务器可运行 `sudo python3 scripts/deploy_mcp_server.py --stage proxy`；脚本支持升级旧的受管 MCP location，备份后验证 `nginx -t` 并 reload。再重启 MCP 和网站以加载新功能：`sudo systemctl restart ai-stock-mcp.service`、`./restart.sh --mode process`。此为本次升级步骤，不代表代码开发完成即已上线。
+
+MCP 的 Uvicorn 显式关闭自动代理头解析，按真实 TCP 对端判断可信代理。`MCP_TRUSTED_PROXIES` 默认为 `127.0.0.1/32,::1/128`，只有这些即时对端可提供被 Nginx 覆盖的 `X-Real-IP`；其他来源即使伪造 `X-Real-IP` 或 `X-Forwarded-For` 也无效。可信代理缺少有效 `X-Real-IP` 时，在非空白名单下拒绝请求，不将代理自身 IP 当成调用方 IP。不要把代理白名单设为全网。
+
+如明确不经代理而直连 MCP，可将 `MCP_TRUSTED_PROXIES=` 设为空，使用真实 TCP 来源；若增加 CDN/其他前置代理，需先在 Nginx 明确配置可信 real_ip 规则，不能直接信任任意外部转发头。
+
+管理 API：`GET/PUT /api/v1/admin/system/mcp-access`，PUT 示例 `{"allowed_ips":["203.0.113.10","2001:db8::/32"]}`；清空为 `{"allowed_ips":[]}`。此 API 使用网站管理员登录态，不接受 MCP Key 作为管理员凭据。访问配置页面不显示或修改 MCP Key。
+
 ## 1. 工具与参数
 
 ```json

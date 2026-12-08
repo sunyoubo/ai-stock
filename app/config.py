@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     MCP_ALLOWED_HOSTS: str = "localhost,127.0.0.1,[::1]"
     MCP_ALLOWED_ORIGINS: str = ""
     MCP_NEWS_ENABLED: bool = True
+    MCP_TRUSTED_PROXIES: str = "127.0.0.1/32,::1/128"
 
     # Logging
     LOG_DIR: str = "logs"
