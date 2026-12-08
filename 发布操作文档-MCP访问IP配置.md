@@ -33,6 +33,17 @@
 
 ## 其他注意点
 
-本地148项测试、compileall、diff检查已通过。当前未记录服务器发布结果，待实际执行更新。
+本地148项测试、compileall、diff检查已通过。
 
-未解决阻塞项：待确认服务器连接；原有上游AI联网及港股报价限制不属于本次变更。
+## 服务器执行结果
+
+2026-12-08 已发布运行代码 `5a0bc3b`。服务器直连GitHub多次超时，改用本地已推送提交的增量Git bundle，经SHA256及 `git bundle verify` 校验后，以 `git pull --ff-only /tmp/ai-stock-ip-release.bundle main` 快进更新；保留原工作区和配置。
+
+- 两套现有Python解释器compileall通过。Nginx检查及reload通过，备份为 `/var/backups/ai-stock-mcp/ai-stock-ip8080.20261208_175601.conf`。
+- MCP systemd重启成功；Web按原process方式重启，就绪通过，Web PID为1727125。
+- 公网IP入口登录页200，未登录配置API401，无Key的MCP请求401。
+- 官方MCP SDK通过公网入口完成初始化及工具发现，返回 `get_stock_snapshot`。
+- 临时不匹配IP策略下，正常请求、伪造X-Real-IP、伪造X-Forwarded-For均403。测试后移除本次创建的临时策略记录，恢复发布前“未配置、所有IP允许”的状态，再次SDK初始化及工具发现成功。未修改原MCP Key。
+- 使用现有管理员登录态打开 `/admin/system/mcp`，导航入口及表单正常，显示“已保存：所有IP允许访问”。普通用户403及异常配置503由本地隔离测试验证，未在生产制造异常配置或创建代用登录会话。
+
+本次无DDL执行。原有上游AI联网及港股报价限制不属于本次变更。
