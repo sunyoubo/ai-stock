@@ -38,7 +38,7 @@ def main():
             with os.fdopen(fd, "w") as stream:
                 stream.write("MCP_API_KEY=" + secrets.token_hex(32) + "\n"
                     "MCP_HOST=127.0.0.1\nMCP_PORT=8001\n"
-                    "MCP_ALLOWED_HOSTS=localhost,127.0.0.1,[::1],predictor.im\n"
+                    "MCP_ALLOWED_HOSTS=localhost,127.0.0.1,[::1],superspecies.cn\n"
                     "MCP_NEWS_ENABLED=true\nSQL_ECHO=false\n")
             os.chown(config, account.pw_uid, account.pw_gid)
         config.chmod(0o600)
@@ -76,34 +76,32 @@ WantedBy=multi-user.target
         run("systemctl", "enable", "--now", "ai-stock-mcp.service")
         print("MCP_SERVICE_INSTALLED KEY_FILE=/home/agentuser/.config/ai-stock/mcp.env")
     else:
-        cert = Path("/etc/letsencrypt/live/predictor.im/fullchain.pem")
-        key = cert.with_name("privkey.pem")
+        cert = Path("/etc/nginx/ssl/superspecies.cn/superspecies.cn_bundle.pem")
+        key = cert.with_name("superspecies.cn.key")
         if not cert.exists() or not key.exists():
-            raise RuntimeError("verified predictor.im certificate required")
-        run("openssl", "x509", "-in", str(cert), "-noout", "-checkhost", "predictor.im")
-        target = Path("/etc/nginx/sites-available/predictor.im")
+            raise RuntimeError("verified superspecies.cn certificate required")
+        run("openssl", "x509", "-in", str(cert), "-noout", "-checkhost", "superspecies.cn")
+        target = Path("/etc/nginx/sites-enabled/superindividual").resolve()
         original = target.read_text()
-        marker = "# ai-stock-mcp managed HTTPS"
+        marker = "# ai-stock-mcp managed route"
         if marker in original:
             print("MCP_HTTPS_ALREADY_CONFIGURED")
             return
-        if "listen 443" in original or "location = /mcp" in original:
-            raise RuntimeError("existing HTTPS/MCP configuration: inspect before editing")
-        assert "server_name predictor.im www.predictor.im;" in original
+        if "location = /stock-mcp" in original:
+            raise RuntimeError("existing MCP configuration: inspect before editing")
+        assert "server_name superspecies.cn www.superspecies.cn;" in original
+        assert "listen 443 ssl;" in original
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         backup = Path("/var/backups/ai-stock-mcp")
         backup.mkdir(mode=0o700, exist_ok=True)
         backup.chmod(0o700)
-        saved = backup / f"predictor.im.{stamp}.conf"
+        saved = backup / f"superindividual.{stamp}.conf"
         shutil.copy2(target, saved)
         addition = """
-    # ai-stock-mcp managed HTTPS
-    listen 443 ssl;
-    ssl_certificate /etc/letsencrypt/live/predictor.im/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/predictor.im/privkey.pem;
-    location = /mcp {
+    # ai-stock-mcp managed route
+    location = /stock-mcp {
         if ($scheme != https) { return 426; }
-        proxy_pass http://127.0.0.1:8001;
+        proxy_pass http://127.0.0.1:8001/mcp;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header Authorization $http_authorization;
@@ -113,8 +111,8 @@ WantedBy=multi-user.target
         client_max_body_size 16k;
     }
 """
-        updated = original.replace("server_name predictor.im www.predictor.im;",
-                                   "server_name predictor.im www.predictor.im;" + addition, 1)
+        updated = original.replace("server_name superspecies.cn www.superspecies.cn;",
+                                   "server_name superspecies.cn www.superspecies.cn;" + addition, 1)
         target.write_text(updated)
         try:
             run("nginx", "-t")
